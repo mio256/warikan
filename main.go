@@ -1,0 +1,625 @@
+package main
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+//go:embed static
+var staticFS embed.FS
+
+func newID(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+var (
+	imgExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}
+	fileRe = regexp.MustCompile(`^[a-f0-9]{24}\.(jpg|png|gif|webp)$`)
+	idRe   = regexp.MustCompile(`^[a-f0-9]{16}$`)
+)
+
+const (
+	maxImages   = 5
+	maxImgBytes = 8 << 20
+	maxAmount   = 100_000_000
+)
+
+var kindOK = map[string]bool{"expense": true, "payment": true, "adjust": true}
+
+// TxView is a tx as seen by one of its two parties.
+type TxView struct {
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	Amount       int64    `json:"amount"`
+	Delta        int64    `json:"delta"` // + : peer owes me more, - : I owe peer more
+	Peer         User     `json:"peer"`
+	ByMe         bool     `json:"byMe"`
+	Memo         string   `json:"memo"`
+	Link         string   `json:"link"`
+	Images       []string `json:"images"`
+	Status       string   `json:"status"`
+	SplitID      string   `json:"splitId,omitempty"`
+	NettingID    string   `json:"nettingId,omitempty"`
+	CreatedAt    int64    `json:"createdAt"`
+	DecidedAt    int64    `json:"decidedAt,omitempty"`
+	Nonce        int      `json:"nonce,omitempty"`
+	BalanceAfter *int64   `json:"balanceAfter,omitempty"`
+}
+
+func viewTx(t Tx, me int64) TxView {
+	v := TxView{ID: t.ID, Kind: t.Kind, Amount: t.Amount, ByMe: t.Proposer.ID == me, Memo: t.Memo, Link: t.Link,
+		Images: t.Images, Status: t.Status, SplitID: t.SplitID, NettingID: t.NettingID, CreatedAt: t.CreatedAt, DecidedAt: t.DecidedAt}
+	if t.Creditor.ID == me {
+		v.Delta, v.Peer = t.Amount, t.Debtor
+	} else {
+		v.Delta, v.Peer = -t.Amount, t.Creditor
+	}
+	return v
+}
+
+func myTxs(q querier, me int64, extra string, args ...any) ([]Tx, error) {
+	rows, err := q.Query(txSelect+`WHERE (t.creditor_id = ? OR t.debtor_id = ?) `+extra, append([]any{me, me}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return scanTxs(rows)
+}
+
+func main() {
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "data"
+	}
+	if err := os.MkdirAll(filepath.Join(dataDir, "uploads"), 0o755); err != nil {
+		log.Fatal(err)
+	}
+	db, err := openDB(filepath.Join(dataDir, "warikan.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	uploadDir := func(txid string) string { return filepath.Join(dataDir, "uploads", txid) }
+
+	sub, _ := fs.Sub(staticFS, "static")
+	index, _ := fs.ReadFile(sub, "index.html")
+	mux := http.NewServeMux()
+	serveIndex := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(index)
+	}
+	mux.HandleFunc("GET /{$}", serveIndex)
+	mux.HandleFunc("GET /c/{email}", serveIndex)
+	privacy, _ := fs.ReadFile(sub, "privacy.html")
+	mux.HandleFunc("GET /privacy", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(privacy)
+	})
+
+	// authed wraps a handler that needs a signed-in user.
+	authed := func(h func(w http.ResponseWriter, r *http.Request, me User)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			me, ok := currentUser(db, r)
+			if !ok {
+				fail(w, 401, "ログインしてください")
+				return
+			}
+			h(w, r, me)
+		}
+	}
+
+	// ---- auth ----
+	// With GOOGLE_CLIENT_ID set, Google is the only way in. Without it the
+	// unverified email login stays on (for local development).
+	googleClientID := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
+	gv := newGoogleVerifier(googleClientID)
+	mux.HandleFunc("GET /api/config", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"googleClientId": googleClientID, "emailLogin": googleClientID == ""})
+	})
+	mux.HandleFunc("POST /auth/google", func(w http.ResponseWriter, r *http.Request) {
+		if googleClientID == "" {
+			fail(w, 404, "Googleログインは設定されていません")
+			return
+		}
+		var req struct{ Credential string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req) != nil || req.Credential == "" {
+			fail(w, 400, "不正なリクエストです")
+			return
+		}
+		c, err := gv.Verify(req.Credential)
+		if err != nil {
+			log.Printf("google login rejected: %v", err)
+			fail(w, 401, "Googleログインを確認できませんでした")
+			return
+		}
+		email, ok := normEmail(c.Email)
+		if !ok {
+			fail(w, 400, "このGoogleアカウントのメールアドレスは使えません")
+			return
+		}
+		// Keep a name the user already chose; use Google's only for new accounts.
+		name := ""
+		var existing string
+		if db.QueryRow(`SELECT name FROM users WHERE email = ?`, email).Scan(&existing) != nil || existing == "" {
+			rs := []rune(strings.TrimSpace(c.Name))
+			if len(rs) > 30 {
+				rs = rs[:30]
+			}
+			name = string(rs)
+		}
+		u, err := startSession(db, w, r, email, name)
+		if err != nil {
+			fail(w, 500, "ログインに失敗しました")
+			return
+		}
+		writeJSON(w, 200, u)
+	})
+	mux.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if googleClientID != "" {
+			fail(w, 403, "Googleアカウントでログインしてください")
+			return
+		}
+		var req struct{ Email, Name string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
+			fail(w, 400, "不正なリクエストです")
+			return
+		}
+		email, ok := normEmail(req.Email)
+		if !ok {
+			fail(w, 400, "メールアドレスの形式が正しくありません")
+			return
+		}
+		name := strings.TrimSpace(req.Name)
+		if len([]rune(name)) > 30 {
+			fail(w, 400, "名前は30文字以内にしてください")
+			return
+		}
+		u, err := startSession(db, w, r, email, name)
+		if err != nil {
+			fail(w, 500, "ログインに失敗しました")
+			return
+		}
+		writeJSON(w, 200, u)
+	})
+	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		endSession(db, w, r)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("GET /api/me", authed(func(w http.ResponseWriter, r *http.Request, me User) { writeJSON(w, 200, me) }))
+	mux.HandleFunc("POST /api/me", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		var req struct{ Name string }
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req)
+		name := strings.TrimSpace(req.Name)
+		if name == "" || len([]rune(name)) > 30 {
+			fail(w, 400, "名前を入力してください（30文字以内）")
+			return
+		}
+		db.Exec(`UPDATE users SET name = ? WHERE id = ?`, name, me.ID)
+		me.Name = name
+		writeJSON(w, 200, me)
+	}))
+
+	// ---- user directory: everyone who has signed in or been added ----
+	mux.HandleFunc("GET /api/users", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		rows, err := db.Query(`SELECT id, email, name FROM users WHERE id != ? ORDER BY CASE WHEN name = '' THEN email ELSE name END COLLATE NOCASE`, me.ID)
+		if err != nil {
+			fail(w, 500, "読み込みに失敗しました")
+			return
+		}
+		defer rows.Close()
+		list := []User{}
+		for rows.Next() {
+			var u User
+			rows.Scan(&u.ID, &u.Email, &u.Name)
+			list = append(list, u)
+		}
+		writeJSON(w, 200, list)
+	}))
+	mux.HandleFunc("POST /api/users", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		var req struct{ Email, Name string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
+			fail(w, 400, "不正なリクエストです")
+			return
+		}
+		email, ok := normEmail(req.Email)
+		if !ok {
+			fail(w, 400, "メールアドレスの形式が正しくありません")
+			return
+		}
+		if email == me.Email {
+			fail(w, 400, "自分自身は追加できません")
+			return
+		}
+		name := strings.TrimSpace(req.Name)
+		if len([]rune(name)) > 30 {
+			fail(w, 400, "名前は30文字以内にしてください")
+			return
+		}
+		u, err := userByEmail(db, email)
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		// A name given by someone else only fills a blank; it never renames an existing user.
+		if name != "" && u.Name == "" {
+			db.Exec(`UPDATE users SET name = ? WHERE id = ? AND name = ''`, name, u.ID)
+			u.Name = name
+		}
+		writeJSON(w, 200, u)
+	}))
+
+	// ---- dashboard ----
+	mux.HandleFunc("GET /api/dashboard", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		txs, err := myTxs(db, me.ID, `ORDER BY t.created_at DESC, t.rowid DESC`)
+		if err != nil {
+			fail(w, 500, "読み込みに失敗しました")
+			return
+		}
+		type channel struct {
+			Peer    User  `json:"peer"`
+			Balance int64 `json:"balance"`
+			Pending int   `json:"pending"`
+			LastAt  int64 `json:"lastAt"`
+		}
+		chans := map[string]*channel{}
+		var order []string
+		inbox, outgoing, recent := []TxView{}, []TxView{}, []TxView{}
+		var owedToMe, iOwe int64
+		for _, t := range txs {
+			v := viewTx(t, me.ID)
+			c := chans[v.Peer.Email]
+			if c == nil {
+				c = &channel{Peer: v.Peer, LastAt: t.CreatedAt}
+				chans[v.Peer.Email] = c
+				order = append(order, v.Peer.Email)
+			}
+			switch t.Status {
+			case "accepted":
+				c.Balance += v.Delta
+			case "pending":
+				c.Pending++
+				if v.ByMe {
+					outgoing = append(outgoing, v)
+				} else {
+					inbox = append(inbox, v)
+				}
+			}
+			if len(recent) < 15 {
+				recent = append(recent, v)
+			}
+		}
+		list := []channel{}
+		for _, e := range order {
+			c := chans[e]
+			if c.Balance > 0 {
+				owedToMe += c.Balance
+			} else {
+				iOwe -= c.Balance
+			}
+			list = append(list, *c)
+		}
+		nets, err := myNettings(db, me.ID)
+		if err != nil {
+			fail(w, 500, "読み込みに失敗しました")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"me": me, "channels": list, "inbox": inbox, "outgoing": outgoing,
+			"recent": recent, "nettings": nets, "owedToMe": owedToMe, "iOwe": iOwe})
+	}))
+
+	// ---- channel (pair) ----
+	mux.HandleFunc("GET /api/channels/{email}", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		email, ok := normEmail(r.PathValue("email"))
+		if !ok || email == me.Email {
+			fail(w, 404, "相手が見つかりません")
+			return
+		}
+		peer := User{Email: email}
+		if err := db.QueryRow(`SELECT id, name FROM users WHERE email = ?`, email).Scan(&peer.ID, &peer.Name); err != nil {
+			writeJSON(w, 200, map[string]any{"peer": peer, "balance": 0, "txs": []TxView{}, "nonce": 0})
+			return
+		}
+		txs, err := myTxs(db, me.ID, `AND (t.creditor_id = ? OR t.debtor_id = ?) ORDER BY t.created_at, t.rowid`, peer.ID, peer.ID)
+		if err != nil {
+			fail(w, 500, "読み込みに失敗しました")
+			return
+		}
+		// Number accepted updates in the order they were accepted, like channel state nonces.
+		views := make([]TxView, len(txs))
+		var acc []int
+		for i, t := range txs {
+			views[i] = viewTx(t, me.ID)
+			if t.Status == "accepted" {
+				acc = append(acc, i)
+			}
+		}
+		sort.SliceStable(acc, func(a, b int) bool { return txs[acc[a]].DecidedAt < txs[acc[b]].DecidedAt })
+		var bal int64
+		for n, i := range acc {
+			bal += views[i].Delta
+			b := bal
+			views[i].Nonce, views[i].BalanceAfter = n+1, &b
+		}
+		for i, j := 0, len(views)-1; i < j; i, j = i+1, j-1 {
+			views[i], views[j] = views[j], views[i]
+		}
+		writeJSON(w, 200, map[string]any{"peer": peer, "balance": bal, "txs": views, "nonce": len(acc)})
+	}))
+
+	// ---- propose a tx (multipart so evidence photos can ride along) ----
+	mux.HandleFunc("POST /api/txs", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxImages*maxImgBytes+(1<<20))
+		if err := r.ParseMultipartForm(16 << 20); err != nil {
+			fail(w, 400, "アップロードが大きすぎます（画像は1枚8MBまで）")
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		kind := r.FormValue("kind")
+		if !kindOK[kind] {
+			fail(w, 400, "種類が正しくありません")
+			return
+		}
+		peerEmail, ok := normEmail(r.FormValue("peer"))
+		if !ok {
+			fail(w, 400, "相手のメールアドレスを正しく入力してください")
+			return
+		}
+		if peerEmail == me.Email {
+			fail(w, 400, "自分自身とは記録できません")
+			return
+		}
+		amount, _ := strconv.ParseInt(r.FormValue("amount"), 10, 64)
+		if amount <= 0 || amount > maxAmount {
+			fail(w, 400, "金額は1〜1億円で入力してください")
+			return
+		}
+		creditorIsMe := r.FormValue("creditor") == "me"
+		if r.FormValue("creditor") != "me" && r.FormValue("creditor") != "peer" {
+			fail(w, 400, "方向を選んでください")
+			return
+		}
+		memo := strings.TrimSpace(r.FormValue("memo"))
+		link := strings.TrimSpace(r.FormValue("link"))
+		if len([]rune(memo)) > 500 {
+			fail(w, 400, "メモは500文字以内にしてください")
+			return
+		}
+		if kind == "expense" && memo == "" {
+			fail(w, 400, "内容を入力してください")
+			return
+		}
+		if link != "" {
+			u, err := url.Parse(link)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(link) > 500 {
+				fail(w, 400, "リンクは http(s):// で始まるURLにしてください")
+				return
+			}
+		}
+		files := r.MultipartForm.File["images"]
+		if len(files) > maxImages {
+			fail(w, 400, "画像は5枚までです")
+			return
+		}
+		type img struct {
+			name string
+			data []byte
+		}
+		var imgs []img
+		for _, fh := range files {
+			f, err := fh.Open()
+			if err != nil {
+				fail(w, 400, "画像を読み込めませんでした")
+				return
+			}
+			data, err := io.ReadAll(io.LimitReader(f, maxImgBytes+1))
+			f.Close()
+			if err != nil || len(data) > maxImgBytes {
+				fail(w, 400, "画像は1枚8MBまでです")
+				return
+			}
+			ext, ok := imgExt[http.DetectContentType(data)]
+			if !ok {
+				fail(w, 400, "画像は JPEG / PNG / GIF / WebP にしてください")
+				return
+			}
+			imgs = append(imgs, img{newID(12) + ext, data})
+		}
+		peer, err := userByEmail(db, peerEmail)
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		id := newID(8)
+		names := []string{}
+		if len(imgs) > 0 {
+			if err := os.MkdirAll(uploadDir(id), 0o755); err != nil {
+				fail(w, 500, "保存に失敗しました")
+				return
+			}
+			for _, im := range imgs {
+				if err := os.WriteFile(filepath.Join(uploadDir(id), im.name), im.data, 0o644); err != nil {
+					fail(w, 500, "保存に失敗しました")
+					return
+				}
+				names = append(names, im.name)
+			}
+		}
+		cred, debt := peer.ID, me.ID
+		if creditorIsMe {
+			cred, debt = me.ID, peer.ID
+		}
+		imgJSON, _ := json.Marshal(names)
+		if _, err := db.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`, id, kind, cred, debt, me.ID, amount, memo, link, string(imgJSON), now()); err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		t, _ := txByID(db, id)
+		writeJSON(w, 201, viewTx(*t, me.ID))
+	}))
+
+	// ---- split: I paid, divide among people; one tx per other person ----
+	mux.HandleFunc("POST /api/splits", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		var req struct {
+			Memo      string   `json:"memo"`
+			Total     int64    `json:"total"`
+			Emails    []string `json:"emails"`
+			IncludeMe bool     `json:"includeMe"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req) != nil {
+			fail(w, 400, "不正なリクエストです")
+			return
+		}
+		memo := strings.TrimSpace(req.Memo)
+		if memo == "" || len([]rune(memo)) > 500 {
+			fail(w, 400, "内容を入力してください")
+			return
+		}
+		if req.Total <= 0 || req.Total > maxAmount {
+			fail(w, 400, "金額は1〜1億円で入力してください")
+			return
+		}
+		seen := map[string]bool{}
+		var emails []string
+		for _, e := range req.Emails {
+			if strings.TrimSpace(e) == "" {
+				continue
+			}
+			n, ok := normEmail(e)
+			if !ok {
+				fail(w, 400, "メールアドレスの形式が正しくありません: "+e)
+				return
+			}
+			if n == me.Email || seen[n] {
+				continue
+			}
+			seen[n] = true
+			emails = append(emails, n)
+		}
+		if len(emails) == 0 || len(emails) > 30 {
+			fail(w, 400, "相手を1〜30人入力してください")
+			return
+		}
+		n := int64(len(emails))
+		if req.IncludeMe {
+			n++
+		}
+		share := req.Total / n // leftover yen stay with the payer
+		if share <= 0 {
+			fail(w, 400, "金額が少なすぎます")
+			return
+		}
+		sid := newID(8)
+		dbtx, err := db.Begin()
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		defer dbtx.Rollback()
+		for _, e := range emails {
+			peer, err := userByEmail(dbtx, e)
+			if err != nil {
+				fail(w, 500, "保存に失敗しました")
+				return
+			}
+			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, status, split_id, created_at)
+				VALUES (?, 'expense', ?, ?, ?, ?, ?, 'pending', ?, ?)`, newID(8), me.ID, peer.ID, me.ID, share, memo, sid, now()); err != nil {
+				fail(w, 500, "保存に失敗しました")
+				return
+			}
+		}
+		if dbtx.Commit() != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		writeJSON(w, 201, map[string]any{"splitId": sid, "share": share, "count": len(emails)})
+	}))
+
+	// ---- accept / reject (counterparty) and cancel (proposer) ----
+	decide := func(action string) http.HandlerFunc {
+		return authed(func(w http.ResponseWriter, r *http.Request, me User) {
+			t, err := txByID(db, r.PathValue("id"))
+			if err != nil || (t.Creditor.ID != me.ID && t.Debtor.ID != me.ID) {
+				fail(w, 404, "記録が見つかりません")
+				return
+			}
+			if t.Status != "pending" {
+				fail(w, 400, "この記録はすでに確定しています")
+				return
+			}
+			byMe := t.Proposer.ID == me.ID
+			status := map[string]string{"accept": "accepted", "reject": "rejected", "cancel": "cancelled"}[action]
+			if (action == "cancel") != byMe {
+				if byMe {
+					fail(w, 403, "自分の提案は相手が承認します")
+				} else {
+					fail(w, 403, "取り消せるのは提案した本人だけです")
+				}
+				return
+			}
+			res, err := db.Exec(`UPDATE txs SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, status, now(), t.ID)
+			if n, _ := res.RowsAffected(); err != nil || n == 0 {
+				fail(w, 409, "更新に失敗しました。再読み込みしてください")
+				return
+			}
+			t.Status = status
+			writeJSON(w, 200, viewTx(*t, me.ID))
+		})
+	}
+	mux.HandleFunc("POST /api/txs/{id}/accept", decide("accept"))
+	mux.HandleFunc("POST /api/txs/{id}/reject", decide("reject"))
+	mux.HandleFunc("POST /api/txs/{id}/cancel", decide("cancel"))
+
+	// ---- evidence files: only the two parties can see them ----
+	mux.HandleFunc("GET /files/{id}/{name}", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		id, name := r.PathValue("id"), r.PathValue("name")
+		if !idRe.MatchString(id) || !fileRe.MatchString(name) {
+			http.NotFound(w, r)
+			return
+		}
+		t, err := txByID(db, id)
+		if err != nil || (t.Creditor.ID != me.ID && t.Debtor.ID != me.ID) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'")
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, filepath.Join(uploadDir(id), name))
+	}))
+
+	registerNetting(mux, db, authed)
+
+	addr := os.Getenv("ADDR")
+	if addr == "" {
+		addr = ":8000"
+	}
+	log.Printf("listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+

@@ -1,0 +1,5 @@
+# build output
+/warikan
+# runtime data (SQLite DB, uploaded images) and secrets
+/data/
+.env

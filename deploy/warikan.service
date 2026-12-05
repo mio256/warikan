@@ -1,0 +1,15 @@
+[Unit]
+Description=Warikan bill-splitting app
+After=network.target
+
+[Service]
+User=exedev
+WorkingDirectory=/home/exedev/dev/warikan
+ExecStart=/home/exedev/dev/warikan/warikan
+Environment=ADDR=:8000
+Environment=DATA_DIR=/home/exedev/dev/warikan/data
+EnvironmentFile=-/home/exedev/dev/warikan/.env
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

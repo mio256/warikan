@@ -1,0 +1,26 @@
+# わりかん帳
+
+2人ずつの貸し借りを「払った／貰った」で記録し、相手の承認で残高に入れる Web アプリ。
+グループは無く、相手ごとのチャネル残高を積み上げる（ブロックチェーンの Layer2 のペイメントチャネルのイメージ）。
+3人以上で借りが一周しているときは循環相殺できる。
+
+- Go（標準 net/http）＋ SQLite（modernc.org/sqlite）、静的ファイルは `//go:embed`
+- Google ログイン（Google Identity Services の ID トークンをサーバーで検証）
+- UI は Material Design 3（`static/index.html` 1ファイル、ビルドなし）
+
+## 動かす
+
+```bash
+go build -o warikan .
+ADDR=:8000 DATA_DIR=./data ./warikan
+```
+
+`GOOGLE_CLIENT_ID` を設定すると Google ログインになる（`.env.example`）。未設定のときは開発用のメールだけのログイン。
+
+## 本番
+
+`deploy/warikan.service` を `/etc/systemd/system/` に置く。更新は:
+
+```bash
+go build -o warikan . && sudo systemctl restart warikan
+```

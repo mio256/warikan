@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6faf6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0f0d" media="(prefers-color-scheme: dark)">
+<title>わりかん帳</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0..1,0&display=block" rel="stylesheet">
+<style>
+/* Material 3 color roles, generated from seed #0F9D76 with Google's material-color-utilities (tonal spot). */
+:root{--md-sys-color-primary:#2b6a53;--md-sys-color-on-primary:#e5fff1;--md-sys-color-primary-container:#aff0d3;--md-sys-color-on-primary-container:#1b5c46;--md-sys-color-secondary-container:#cfe9db;--md-sys-color-on-secondary-container:#40574c;--md-sys-color-tertiary:#2e6770;--md-sys-color-tertiary-container:#bcf5ff;--md-sys-color-on-tertiary-container:#245f67;--md-sys-color-error:#a83836;--md-sys-color-on-error:#fff7f6;--md-sys-color-error-container:#fa746f;--md-sys-color-on-error-container:#6e0a12;--md-sys-color-surface:#f6faf6;--md-sys-color-on-surface:#2b3530;--md-sys-color-on-surface-variant:#57615c;--md-sys-color-surface-container-lowest:#ffffff;--md-sys-color-surface-container-low:#eff5f0;--md-sys-color-surface-container:#e8f0ea;--md-sys-color-surface-container-high:#e2eae4;--md-sys-color-surface-container-highest:#dae5de;--md-sys-color-outline:#737d77;--md-sys-color-outline-variant:#aab4ae;--md-sys-color-inverse-surface:#2b3530;--md-sys-color-inverse-on-surface:#eff5f0;--md-sys-color-scrim:#000}
+@media (prefers-color-scheme:dark){:root{--md-sys-color-primary:#a1d1bb;--md-sys-color-on-primary:#1a4837;--md-sys-color-primary-container:#2d5b49;--md-sys-color-on-primary-container:#bdeed7;--md-sys-color-secondary-container:#2a4036;--md-sys-color-on-secondary-container:#acc5b8;--md-sys-color-tertiary:#9fd4dd;--md-sys-color-tertiary-container:#245f67;--md-sys-color-on-tertiary-container:#bcf5ff;--md-sys-color-error:#fa746f;--md-sys-color-on-error:#490006;--md-sys-color-error-container:#871f21;--md-sys-color-on-error-container:#ff9993;--md-sys-color-surface:#0b0f0d;--md-sys-color-on-surface:#dde8e1;--md-sys-color-on-surface-variant:#a3aea7;--md-sys-color-surface-container-lowest:#000000;--md-sys-color-surface-container-low:#0f1512;--md-sys-color-surface-container:#141b18;--md-sys-color-surface-container-high:#19211d;--md-sys-color-surface-container-highest:#1e2823;--md-sys-color-outline:#6e7872;--md-sys-color-outline-variant:#404a45;--md-sys-color-inverse-surface:#dde8e1;--md-sys-color-inverse-on-surface:#2b3530}}
+:root{
+  --primary:var(--md-sys-color-primary);--on-primary:var(--md-sys-color-on-primary);
+  --primary-c:var(--md-sys-color-primary-container);--on-primary-c:var(--md-sys-color-on-primary-container);
+  --sec-c:var(--md-sys-color-secondary-container);--on-sec-c:var(--md-sys-color-on-secondary-container);
+  --err:var(--md-sys-color-error);--surface:var(--md-sys-color-surface);--on-surface:var(--md-sys-color-on-surface);
+  --on-var:var(--md-sys-color-on-surface-variant);--outline:var(--md-sys-color-outline);--outline-v:var(--md-sys-color-outline-variant);
+  --c-low:var(--md-sys-color-surface-container-low);--c:var(--md-sys-color-surface-container);--c-high:var(--md-sys-color-surface-container-high);--c-highest:var(--md-sys-color-surface-container-highest);
+  --font:"Roboto","Noto Sans JP",system-ui,sans-serif;
+  --elev-1:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15);
+  --elev-3:0 1px 3px rgba(0,0,0,.3),0 4px 8px 3px rgba(0,0,0,.15);
+}
+*{box-sizing:border-box}
+html{-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--surface);color:var(--on-surface);font:400 16px/24px var(--font);letter-spacing:.03px}
+a{color:var(--primary)}
+.icon{font-family:"Material Symbols Outlined";font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;direction:ltr;-webkit-font-smoothing:antialiased;font-variation-settings:"FILL" 0,"wght" 400,"GRAD" 0,"opsz" 24;user-select:none}
+.icon.fill{font-variation-settings:"FILL" 1,"wght" 400,"GRAD" 0,"opsz" 24}
+/* type scale */
+.display-s{font-size:36px;line-height:44px;font-weight:400}
+.headline-s{font-size:24px;line-height:32px;font-weight:400}
+.title-l{font-size:22px;line-height:28px;font-weight:400}
+.title-m{font-size:16px;line-height:24px;font-weight:500;letter-spacing:.15px}
+.title-s{font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px}
+.body-l{font-size:16px;line-height:24px;letter-spacing:.5px}
+.body-m{font-size:14px;line-height:20px;letter-spacing:.25px}
+.body-s{font-size:12px;line-height:16px;letter-spacing:.4px}
+.label-l{font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px}
+.on-var{color:var(--on-var)}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--primary)}.neg{color:var(--err)}
+
+/* top app bar */
+.top-bar{position:sticky;top:0;z-index:5;height:64px;display:flex;align-items:center;gap:4px;padding:0 4px 0 16px;background:var(--surface);transition:background .2s}
+.top-bar.scrolled{background:var(--c)}
+.top-bar .title{flex:1;font-size:22px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top-bar .title a{color:inherit;text-decoration:none}
+
+main{max-width:640px;margin:0 auto;padding:8px 16px 112px}
+footer{text-align:center;padding:0 16px 96px}
+footer a{color:var(--on-var)}
+
+/* state layer */
+.sl{position:relative;overflow:hidden;cursor:pointer}
+.sl::after{content:"";position:absolute;inset:0;background:currentColor;opacity:0;transition:opacity .15s;pointer-events:none;border-radius:inherit}
+.sl:hover::after{opacity:.08}.sl:active::after,.sl:focus-visible::after{opacity:.12}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 24px;border-radius:20px;border:none;font:500 14px/20px var(--font);letter-spacing:.1px;white-space:nowrap;background:none;color:var(--primary)}
+.btn .icon{font-size:18px;margin-left:-8px}
+.btn.filled{background:var(--primary);color:var(--on-primary)}
+.btn.tonal{background:var(--sec-c);color:var(--on-sec-c)}
+.btn.outlined{border:1px solid var(--outline);color:var(--primary)}
+.btn.text{padding:0 12px}.btn.text .icon{margin-left:-4px}
+.btn.danger{color:var(--err)}
+.btn:disabled{opacity:.38;cursor:default;pointer-events:none}
+.icon-btn{width:40px;height:40px;border-radius:20px;border:none;background:none;color:var(--on-var);display:inline-flex;align-items:center;justify-content:center;padding:0}
+.fab{position:fixed;right:16px;bottom:16px;z-index:4;height:56px;padding:0 20px 0 16px;border-radius:16px;border:none;background:var(--primary-c);color:var(--on-primary-c);display:inline-flex;align-items:center;gap:12px;font:500 14px/20px var(--font);box-shadow:var(--elev-3)}
+@media (min-width:700px){.fab{right:calc(50% - 320px + 16px);bottom:24px}}
+
+/* cards */
+.card{background:var(--c-low);border-radius:12px;padding:16px;margin-bottom:12px}
+.card.filled{background:var(--c-highest)}
+.card.outlined{background:var(--surface);border:1px solid var(--outline-v)}
+.section-head{display:flex;align-items:center;justify-content:space-between;margin:24px 4px 8px;min-height:40px}
+.section-head h2{margin:0}
+
+/* lists */
+.list{background:var(--c-low);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.li{display:flex;align-items:center;gap:16px;min-height:72px;padding:12px 16px;color:inherit;text-decoration:none}
+.li + .li{border-top:1px solid var(--outline-v)}
+.li .body{flex:1;min-width:0}
+.li .body .h{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.li .trail{text-align:right;white-space:nowrap}
+.avatar{width:40px;height:40px;border-radius:20px;background:var(--primary-c);color:var(--on-primary-c);display:flex;align-items:center;justify-content:center;font:500 16px/1 var(--font);flex:none}
+.avatar.sec{background:var(--sec-c);color:var(--on-sec-c)}
+.avatar.ter{background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container)}
+
+/* tx item */
+.tx{display:flex;gap:16px;padding:16px}
+.tx + .tx{border-top:1px solid var(--outline-v)}
+.tx.dim{opacity:.5}
+.tx .body{flex:1;min-width:0}
+.tx .memo{white-space:pre-wrap;margin-top:2px}
+.tx .ext{display:inline-flex;align-items:center;gap:4px;margin-top:6px;word-break:break-all}
+.tx .ext .icon{font-size:18px}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.thumbs img{width:72px;height:72px;object-fit:cover;border-radius:8px;display:block}
+.actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center}
+
+/* chips */
+.chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:8px;border:1px solid var(--outline-v);font:500 12px/16px var(--font);color:var(--on-var);vertical-align:middle}
+.chip .icon{font-size:16px}
+.chip.pending{border-color:transparent;background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container)}
+.chip.ok{border-color:transparent;background:var(--sec-c);color:var(--on-sec-c)}
+.filter-chips{display:flex;flex-wrap:wrap;gap:8px}
+.fchip{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 16px;border-radius:8px;border:1px solid var(--outline);font:500 14px/20px var(--font);color:var(--on-var);margin:0}
+.fchip input{display:none}
+.fchip .icon{font-size:18px;display:none;margin-left:-8px}
+.fchip:has(input:checked){background:var(--sec-c);color:var(--on-sec-c);border-color:transparent}
+.fchip:has(input:checked) .icon{display:inline-block}
+
+/* segmented button */
+.seg{display:flex;height:48px;border:1px solid var(--outline);border-radius:24px;overflow:hidden}
+.seg label{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;font:500 14px/20px var(--font);color:var(--on-surface);margin:0}
+.seg label + label{border-left:1px solid var(--outline)}
+.seg input{display:none}
+.seg .icon{font-size:18px}
+.seg .chk{display:none}
+.seg label:has(input:checked){background:var(--sec-c);color:var(--on-sec-c)}
+.seg label:has(input:checked) .chk{display:inline-block}
+.seg label:has(input:checked) .dir{display:none}
+
+/* outlined text field */
+.field{position:relative;margin-top:16px}
+.field input,.field select,.field textarea{width:100%;min-height:56px;padding:16px;border:1px solid var(--outline);border-radius:4px;background:transparent;color:var(--on-surface);font:400 16px/24px var(--font);outline:none;appearance:none;-webkit-appearance:none}
+.field textarea{min-height:88px;resize:vertical}
+.field select{padding-right:44px;cursor:pointer}
+.field .arrow{position:absolute;right:12px;top:16px;pointer-events:none;color:var(--on-var)}
+.field label{position:absolute;left:12px;top:16px;padding:0 4px;color:var(--on-var);font:400 16px/24px var(--font);pointer-events:none;transition:all .15s;background:var(--bg-field,var(--surface))}
+.field input:focus,.field select:focus,.field textarea:focus{border:2px solid var(--primary);padding:15px}
+.field input:focus + label,.field textarea:focus + label,.field select:focus ~ label{color:var(--primary)}
+.field input:focus + label,.field input:not(:placeholder-shown) + label,.field textarea:focus + label,.field textarea:not(:placeholder-shown) + label,.field select ~ label{top:-8px;font-size:12px;line-height:16px}
+.field .prefix{position:absolute;left:16px;top:16px;color:var(--on-var);opacity:0;transition:opacity .15s}
+.field input:focus ~ .prefix,.field input:not(:placeholder-shown) ~ .prefix{opacity:1}
+.field.has-prefix input{padding-left:36px}.field.has-prefix input:focus{padding-left:35px}
+.supporting{font-size:12px;line-height:16px;color:var(--on-var);padding:4px 16px 0}
+.err-text{color:var(--err);font-size:12px;line-height:16px;padding:4px 16px 0;min-height:20px}
+
+/* dialogs */
+dialog{border:none;border-radius:28px;padding:0;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 48px);background:var(--c-high);color:var(--on-surface);box-shadow:var(--elev-3);--bg-field:var(--c-high)}
+dialog::backdrop{background:rgba(0,0,0,.32)}
+dialog .inner{padding:24px;overflow:auto;max-height:calc(100dvh - 48px)}
+dialog h2{margin:0 0 16px}
+dialog .dlg-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+@media (max-width:600px){
+  dialog.full{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;margin:0}
+  dialog.full .inner{max-height:100dvh;padding:0 16px 24px}
+  dialog.full .full-bar{display:flex}
+  dialog.full h2.wide{display:none}
+}
+.full-bar{display:none;align-items:center;gap:4px;height:56px;margin:0 -12px 8px;position:sticky;top:0;background:var(--c-high);z-index:1}
+.full-bar .title{flex:1;font-size:22px;line-height:28px}
+details.attach{margin-top:16px;border-radius:12px;background:var(--c)}
+details.attach summary{list-style:none;display:flex;align-items:center;gap:12px;padding:12px 16px;cursor:pointer;font:500 14px/20px var(--font);color:var(--on-var)}
+details.attach summary::-webkit-details-marker{display:none}
+details.attach[open] summary .more{transform:rotate(180deg)}
+details.attach .content{padding:0 16px 16px;--bg-field:var(--c)}
+.file-btn{margin-top:16px}
+.file-btn input{display:none}
+
+/* menu + snackbar */
+.menu{position:absolute;right:8px;top:56px;z-index:10;min-width:220px;background:var(--md-sys-color-surface-container);border-radius:4px;box-shadow:var(--elev-3);padding:8px 0}
+.menu .who{padding:8px 16px 12px;border-bottom:1px solid var(--outline-v);margin-bottom:8px}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;height:48px;padding:0 16px;border:none;background:none;color:var(--on-surface);font:400 14px/20px var(--font);text-align:left}
+.menu button .icon{color:var(--on-var)}
+.snackbar{position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:30;max-width:calc(100vw - 32px);background:var(--md-sys-color-inverse-surface);color:var(--md-sys-color-inverse-on-surface);border-radius:4px;padding:14px 16px;font:400 14px/20px var(--font);box-shadow:var(--elev-3);opacity:0;pointer-events:none;transition:opacity .2s}
+.snackbar.show{opacity:1}
+
+/* misc */
+.summary{background:var(--primary-c);color:var(--on-primary-c);border-radius:28px;padding:24px;margin:8px 0 12px}
+.summary .row{display:flex;gap:24px;margin-top:16px}
+.summary .row > div{flex:1}
+.summary .actions{margin-top:16px}
+.summary .btn.tonal{background:var(--surface);color:var(--primary)}
+.empty{text-align:center;padding:32px 16px;color:var(--on-var)}
+.empty .icon{font-size:40px;display:block;margin:0 auto 8px;opacity:.6}
+.cycle{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:8px 0}
+.cycle .icon{font-size:18px;color:var(--on-var)}
+.hidden{display:none!important}
+.login{max-width:400px;margin:10vh auto 0;text-align:center;padding:0 16px}
+.login .logo{width:72px;height:72px;border-radius:20px;background:var(--primary-c);color:var(--on-primary-c);display:flex;align-items:center;justify-content:center;margin:0 auto 24px}
+.login .logo .icon{font-size:40px}
+.login form{text-align:left}
+.balance-big{margin:8px 0 4px}
+</style>
+</head>
+<body>
+<header class="top-bar" id="topbar">
+  <button class="icon-btn sl hidden" id="back" aria-label="戻る"><span class="icon">arrow_back</span></button>
+  <div class="title"><a href="/" data-nav>わりかん帳</a></div>
+  <button class="icon-btn sl hidden" id="acct" aria-label="アカウント"><span class="avatar" id="acctav" style="width:32px;height:32px;font-size:14px"></span></button>
+</header>
+<div class="menu hidden" id="menu"></div>
+<main id="app"></main>
+<footer class="body-s"><a href="/privacy">プライバシーポリシー</a></footer>
+<button class="fab sl hidden" id="fab"><span class="icon">add</span>記録する</button>
+<div class="snackbar" id="snack" role="status"></div>
+
+<!-- record dialog -->
+<dialog id="dlg" class="full"><div class="inner">
+  <div class="full-bar"><button class="icon-btn sl" data-close aria-label="閉じる"><span class="icon">close</span></button><div class="title">記録する</div></div>
+  <h2 class="headline-s wide">記録する</h2>
+  <form id="tf" novalidate>
+    <div class="seg" role="radiogroup">
+      <label class="sl"><input type="radio" name="dir" value="me" checked><span class="icon chk">check</span><span class="icon dir">north_east</span>払った</label>
+      <label class="sl"><input type="radio" name="dir" value="peer"><span class="icon chk">check</span><span class="icon dir">south_west</span>貰った</label>
+    </div>
+    <div class="supporting" id="dirhelp"></div>
+    <div class="field"><select id="tpeer"></select><span class="icon arrow">arrow_drop_down</span><label for="tpeer">相手</label></div>
+    <button type="button" class="btn text sl" id="paddu" style="margin-top:4px"><span class="icon">person_add</span>ユーザーを追加</button>
+    <div class="field has-prefix"><input type="number" id="tamount" inputmode="numeric" min="1" step="1" placeholder=" "><label for="tamount">金額</label><span class="prefix">¥</span></div>
+    <div class="field"><input type="text" id="tmemo" maxlength="500" placeholder=" "><label for="tmemo">メモ（任意）</label></div>
+    <details class="attach" id="attach">
+      <summary class="sl"><span class="icon">attach_file</span><span style="flex:1">リンク・写真を添付</span><span class="icon more">expand_more</span></summary>
+      <div class="content">
+        <div class="field"><input type="url" id="tlink" inputmode="url" placeholder=" "><label for="tlink">リンク（PayPay・振込明細など）</label></div>
+        <label class="btn outlined sl file-btn"><span class="icon">add_photo_alternate</span>写真を選ぶ（5枚まで）<input type="file" id="timgs" accept="image/jpeg,image/png,image/gif,image/webp" multiple></label>
+        <div class="thumbs" id="tprev"></div>
+      </div>
+    </details>
+    <div class="err-text" id="terr"></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn text sl" data-close>キャンセル</button>
+      <button class="btn filled sl" id="tsubmit">承認を依頼</button>
+    </div>
+  </form>
+</div></dialog>
+
+<!-- add user dialog -->
+<dialog id="udlg"><div class="inner">
+  <h2 class="headline-s">ユーザーを追加</h2>
+  <p class="body-m on-var" style="margin:0">追加した人は全員の相手リストに表示されます。本人がGoogleでログインすると同じアカウントになります。</p>
+  <form id="uf" novalidate>
+    <div class="field"><input type="email" id="uemail" placeholder=" " autocomplete="off"><label for="uemail">メールアドレス</label></div>
+    <div class="field"><input type="text" id="uname" maxlength="30" placeholder=" "><label for="uname">表示名（任意）</label></div>
+    <div class="err-text" id="uerr"></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn text sl" data-close>キャンセル</button>
+      <button class="btn filled sl">追加</button>
+    </div>
+  </form>
+</div></dialog>
+
+<!-- generic confirm / prompt dialog -->
+<dialog id="cdlg"><div class="inner">
+  <h2 class="headline-s" id="ctitle"></h2>
+  <div class="body-m on-var" id="cbody"></div>
+  <form id="cf" novalidate>
+    <div class="field hidden" id="cfield"><input type="text" id="cinput" maxlength="30" placeholder=" "><label for="cinput" id="clabel"></label></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn text sl" id="ccancel">キャンセル</button>
+      <button class="btn text sl" id="cok">OK</button>
+    </div>
+  </form>
+</div></dialog>
+
+<script>
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const yen = n => "¥" + Math.abs(n).toLocaleString("ja-JP");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDate = t => new Date(t * 1000).toLocaleString("ja-JP", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+const initial = s => (String(s || "?").trim()[0] || "?").toUpperCase();
+const app = $("#app");
+let me = null, users = [], config = null;
+
+async function api(method, path, body) {
+  const opt = {method};
+  if (body instanceof FormData) opt.body = body;
+  else if (body) { opt.body = JSON.stringify(body); opt.headers = {"Content-Type": "application/json"}; }
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { me = null; renderLogin(); throw new Error(j.error || "ログインしてください"); }
+  if (!r.ok) throw new Error(j.error || "エラーが発生しました");
+  return j;
+}
+const go = path => { history.pushState(null, "", path); route(); };
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-nav]");
+  if (a && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(a.getAttribute("href")); }
+  const c = e.target.closest("[data-close]");
+  if (c) c.closest("dialog").close();
+  if (!e.target.closest("#menu") && !e.target.closest("#acct")) $("#menu").classList.add("hidden");
+});
+window.addEventListener("scroll", () => $("#topbar").classList.toggle("scrolled", scrollY > 4), {passive: true});
+
+// ---------- snackbar / confirm / prompt ----------
+let snackTimer;
+function toast(msg) {
+  const s = $("#snack"); s.textContent = msg; s.classList.add("show");
+  clearTimeout(snackTimer); snackTimer = setTimeout(() => s.classList.remove("show"), 3500);
+}
+function ask({title, body = "", ok = "OK", danger = false, input = null}) {
+  return new Promise(resolve => {
+    const d = $("#cdlg");
+    $("#ctitle").textContent = title; $("#cbody").innerHTML = body;
+    $("#cok").textContent = ok; $("#cok").classList.toggle("danger", danger);
+    $("#cfield").classList.toggle("hidden", !input);
+    if (input) { $("#clabel").textContent = input.label; $("#cinput").value = input.value || ""; }
+    let result = null;
+    $("#cf").onsubmit = e => { e.preventDefault(); result = input ? $("#cinput").value : true; d.close(); };
+    $("#ccancel").onclick = () => d.close();
+    d.onclose = () => resolve(result);
+    d.showModal();
+    if (input) $("#cinput").focus();
+  });
+}
+
+// ---------- wording ----------
+const balanceText = (b, name) => b > 0 ? `${esc(name)}から <span class="num">${yen(b)}</span> 貰える` : b < 0 ? `${esc(name)}に <span class="num">${yen(b)}</span> 払う` : "精算済み";
+const STATUS = {pending: "承認待ち", accepted: "確定", rejected: "却下", cancelled: "取り消し", applied: "適用済み", failed: "不成立"};
+function txHeadline(t) {
+  const p = esc(t.peer.name);
+  if (t.kind === "netting") return `相殺（${p}）`;
+  return t.delta > 0 ? `${p}に払った` : `${p}から貰った`;
+}
+
+function txItem(t, {link = true} = {}) {
+  const dim = t.status === "rejected" || t.status === "cancelled";
+  const needsMe = t.status === "pending" && !t.byMe;
+  const icon = t.kind === "netting" ? "sync_alt" : t.delta > 0 ? "north_east" : "south_west";
+  const av = t.kind === "netting" ? "sec" : t.delta > 0 ? "" : "ter";
+  const meta = [fmtDate(t.createdAt), t.byMe ? "あなたが記録" : `${esc(t.peer.name)}が記録`];
+  if (t.nonce) meta.push(`#${t.nonce} 残高 ${t.balanceAfter > 0 ? "+" : t.balanceAfter < 0 ? "−" : ""}${yen(t.balanceAfter)}`);
+  return `<div class="tx ${dim ? "dim" : ""}">
+    <div class="avatar ${av}"><span class="icon">${icon}</span></div>
+    <div class="body">
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <div class="title-m">${link ? `<a href="/c/${encodeURIComponent(t.peer.email)}" data-nav style="color:inherit;text-decoration:none">${txHeadline(t)}</a>` : txHeadline(t)}</div>
+        <div class="title-m num ${t.delta > 0 ? "pos" : "neg"}">${t.delta > 0 ? "+" : "−"}${yen(t.amount)}</div>
+      </div>
+      ${t.memo && t.kind !== "netting" ? `<div class="memo body-m">${esc(t.memo)}</div>` : ""}
+      ${t.link ? `<a class="ext body-m" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer nofollow"><span class="icon">link</span>${esc(t.link)}</a>` : ""}
+      ${t.images.length ? `<div class="thumbs">${t.images.map(n => `<a href="/files/${t.id}/${esc(n)}" target="_blank" rel="noopener"><img src="/files/${t.id}/${esc(n)}" alt="添付画像" loading="lazy"></a>`).join("")}</div>` : ""}
+      <div class="body-s on-var" style="margin-top:4px">${t.status !== "accepted" ? `<span class="chip ${t.status === "pending" ? "pending" : ""}">${STATUS[t.status]}</span> ` : ""}${meta.join(" · ")}</div>
+      ${needsMe ? `<div class="actions"><button class="btn filled sl" data-tx="${t.id}" data-act="accept"><span class="icon">check</span>承認</button><button class="btn text danger sl" data-tx="${t.id}" data-act="reject">却下</button></div>` : ""}
+      ${t.status === "pending" && t.byMe ? `<div class="actions"><span class="body-s on-var">${esc(t.peer.name)}の承認を待っています</span><button class="btn text sl" data-tx="${t.id}" data-act="cancel">取り消す</button></div>` : ""}
+    </div>
+  </div>`;
+}
+
+function cycleHTML(members) {
+  const n = m => m.email === me.email ? "あなた" : esc(m.name);
+  return `<div class="cycle">${members.map(m => `<span class="chip ${m.approved ? "ok" : ""}">${m.approved ? `<span class="icon">check</span>` : ""}${n(m)}</span><span class="icon">arrow_forward</span>`).join("")}<span class="chip">${n(members[0])}</span></div>`;
+}
+function nettingItem(n) {
+  return `<div class="tx">
+    <div class="avatar sec"><span class="icon">sync_alt</span></div>
+    <div class="body">
+      <div style="display:flex;justify-content:space-between;gap:12px"><div class="title-m">${n.members.length}人で相殺</div><div class="title-m num">${yen(n.amount)}</div></div>
+      ${cycleHTML(n.members)}
+      <div class="body-s on-var"><span class="chip ${n.status === "pending" ? "pending" : n.status === "applied" ? "ok" : ""}">${STATUS[n.status]}</span> 矢印は「借りている相手」。全員の承認で各区間が ${yen(n.amount)} ずつ減ります（お金は動きません）。</div>
+      ${n.needsMyApproval ? `<div class="actions"><button class="btn filled sl" data-net="${n.id}" data-act="approve"><span class="icon">check</span>承認</button><button class="btn text danger sl" data-net="${n.id}" data-act="reject">却下</button></div>` : ""}
+    </div>
+  </div>`;
+}
+
+function bindActions(after) {
+  $$("[data-tx]").forEach(b => b.onclick = async () => {
+    const act = b.dataset.act;
+    if (act === "reject" && !await ask({title: "この記録を却下しますか？", body: "却下すると残高には反映されません。", ok: "却下", danger: true})) return;
+    if (act === "cancel" && !await ask({title: "この記録を取り消しますか？", ok: "取り消す", danger: true})) return;
+    b.disabled = true;
+    try { await api("POST", `/api/txs/${b.dataset.tx}/${act}`); toast({accept: "承認しました", reject: "却下しました", cancel: "取り消しました"}[act]); after(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  });
+  $$("[data-net]").forEach(b => b.onclick = async () => {
+    if (b.dataset.act === "reject" && !await ask({title: "この相殺を却下しますか？", ok: "却下", danger: true})) return;
+    b.disabled = true;
+    try { await api("POST", `/api/nettings/${b.dataset.net}/${b.dataset.act}`); toast(b.dataset.act === "approve" ? "承認しました" : "却下しました"); after(); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  });
+}
+
+// ---------- chrome (top bar, menu, fab) ----------
+function setChrome({back = false, fab = true} = {}) {
+  $("#back").classList.toggle("hidden", !back);
+  $("#acct").classList.toggle("hidden", !me);
+  $("#fab").classList.toggle("hidden", !me || !fab);
+  if (me) $("#acctav").textContent = initial(me.name);
+}
+$("#back").onclick = () => history.length > 1 ? history.back() : go("/");
+$("#acct").onclick = () => {
+  const m = $("#menu");
+  m.innerHTML = `<div class="who"><div class="title-s">${esc(me.name)}</div><div class="body-s on-var">${esc(me.email)}</div></div>
+    <button class="sl" id="mrename"><span class="icon">edit</span>表示名を変更</button>
+    <button class="sl" id="mlogout"><span class="icon">logout</span>ログアウト</button>`;
+  m.classList.toggle("hidden");
+  $("#mrename").onclick = async () => {
+    m.classList.add("hidden");
+    const n = await ask({title: "表示名を変更", ok: "保存", input: {label: "表示名", value: me.name}});
+    if (!n) return;
+    try { me = await api("POST", "/api/me", {name: n}); toast("変更しました"); route(); } catch (e) { toast(e.message); }
+  };
+  $("#mlogout").onclick = async () => {
+    m.classList.add("hidden");
+    await api("POST", "/auth/logout");
+    if (window.google) google.accounts.id.disableAutoSelect();
+    me = null; go("/");
+  };
+};
+$("#fab").onclick = () => openForm({});
+
+// ---------- login ----------
+function loadScript(src) {
+  return new Promise((ok, ng) => { const el = document.createElement("script"); el.src = src; el.async = true; el.onload = ok; el.onerror = ng; document.head.appendChild(el); });
+}
+async function renderLogin() {
+  setChrome({fab: false});
+  document.title = "ログイン - わりかん帳";
+  if (!config) config = await fetch("/api/config").then(r => r.json()).catch(() => ({emailLogin: true}));
+  app.innerHTML = `<div class="login">
+    <div class="logo"><span class="icon">handshake</span></div>
+    <h1 class="headline-s" style="margin:0 0 8px">わりかん帳</h1>
+    <p class="body-m on-var" style="margin:0 0 32px">払った・貰ったを記録するだけ。<br>相手が承認した記録だけが残高に反映され、払いすぎも後でまとめて調整できます。</p>
+    ${config.googleClientId ? `<div id="gbtn" style="min-height:44px;display:flex;justify-content:center"></div>` : ""}
+    ${config.emailLogin ? `<form id="lf" novalidate>
+      <div class="field"><input type="email" id="lemail" placeholder=" " autocomplete="email"><label for="lemail">メールアドレス</label></div>
+      <div class="field"><input type="text" id="lname" maxlength="30" placeholder=" "><label for="lname">表示名</label></div>
+      <div class="supporting">開発モード：メールアドレスのみで識別します</div>
+      <button class="btn filled sl" style="width:100%;margin-top:16px">はじめる</button>
+    </form>` : ""}
+    <div class="err-text" id="lerr" style="text-align:center"></div>
+  </div>`;
+  if (config.googleClientId) {
+    try {
+      await loadScript("https://accounts.google.com/gsi/client");
+      google.accounts.id.initialize({
+        client_id: config.googleClientId,
+        callback: async resp => {
+          try { me = await api("POST", "/auth/google", {credential: resp.credential}); route(); }
+          catch (err) { $("#lerr").textContent = err.message; }
+        },
+      });
+      google.accounts.id.renderButton($("#gbtn"), {theme: matchMedia("(prefers-color-scheme: dark)").matches ? "filled_black" : "outline", size: "large", text: "signin_with", shape: "pill", locale: "ja"});
+    } catch { $("#lerr").textContent = "Googleログインを読み込めませんでした。再読み込みしてください。"; }
+  }
+  if ($("#lf")) $("#lf").onsubmit = async e => {
+    e.preventDefault();
+    try { me = await api("POST", "/auth/login", {email: $("#lemail").value, name: $("#lname").value}); route(); }
+    catch (err) { $("#lerr").textContent = err.message; }
+  };
+}
+
+// ---------- home ----------
+async function renderHome() {
+  setChrome();
+  document.title = "わりかん帳";
+  const d = await api("GET", "/api/dashboard");
+  const netPending = d.nettings.filter(n => n.status === "pending");
+  const netMine = netPending.filter(n => n.needsMyApproval);
+  const netOthers = netPending.filter(n => !n.needsMyApproval);
+  const netDone = d.nettings.filter(n => n.status !== "pending");
+  const net = d.owedToMe - d.iOwe;
+  const inboxCount = d.inbox.length + netMine.length;
+  app.innerHTML = `
+    <section class="summary">
+      <div class="body-m">差し引き</div>
+      <div class="display-s num">${net > 0 ? "+" : net < 0 ? "−" : ""}${yen(net)}</div>
+      <div class="row">
+        <div><div class="body-s">貰える</div><div class="title-m num">${yen(d.owedToMe)}</div></div>
+        <div><div class="body-s">払う</div><div class="title-m num">${yen(d.iOwe)}</div></div>
+      </div>
+      <div class="actions"><button class="btn tonal sl" id="suggest"><span class="icon">sync_alt</span>相殺を探す</button></div>
+    </section>
+
+    ${inboxCount ? `<div class="section-head"><h2 class="title-m">承認待ち（${inboxCount}）</h2></div>
+      <div class="list">${netMine.map(nettingItem).join("")}${d.inbox.map(t => txItem(t)).join("")}</div>` : ""}
+
+    <div class="section-head"><h2 class="title-m">相手</h2><button class="btn text sl" id="addu"><span class="icon">person_add</span>追加</button></div>
+    ${d.channels.length ? `<div class="list">${d.channels.map(c => `
+      <a class="li sl" href="/c/${encodeURIComponent(c.peer.email)}" data-nav>
+        <div class="avatar">${esc(initial(c.peer.name))}</div>
+        <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${c.pending ? `承認待ち ${c.pending}件 · ` : ""}${esc(c.peer.email)}</div></div>
+        <div class="trail body-m ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${c.balance > 0 ? "貰える" : c.balance < 0 ? "払う" : "精算済み"}${c.balance ? `<div class="title-m num">${yen(c.balance)}</div>` : ""}</div>
+      </a>`).join("")}</div>`
+      : `<div class="card empty"><span class="icon">group</span>まだ記録がありません。<br>右下の「記録する」から始めましょう。</div>`}
+
+    ${d.outgoing.length ? `<div class="section-head"><h2 class="title-m">相手の承認待ち</h2></div><div class="list">${d.outgoing.map(t => txItem(t)).join("")}</div>` : ""}
+    ${netOthers.length || netDone.length ? `<div class="section-head"><h2 class="title-m">相殺</h2></div><div class="list">${[...netOthers, ...netDone].map(nettingItem).join("")}</div>` : ""}`;
+  bindActions(route);
+  $("#addu").onclick = () => openAddUser(u => go("/c/" + encodeURIComponent(u.email)));
+  $("#suggest").onclick = async () => {
+    try {
+      const s = await api("GET", "/api/nettings/suggest");
+      if (!s.cycle) { toast("いま相殺できる借りの輪は見つかりませんでした"); return; }
+      const ok = await ask({title: "相殺を提案しますか？",
+        body: `${cycleHTML(s.cycle.map(u => ({...u, approved: false})))}<p style="margin:8px 0 0">借りが一周しているので、全員の借りを <b>${yen(s.amount)}</b> ずつ減らせます。お金は動きません。全員が承認すると反映されます。</p>`,
+        ok: "提案する"});
+      if (!ok) return;
+      await api("POST", "/api/nettings", {emails: s.cycle.map(u => u.email), amount: s.amount});
+      toast("相殺を提案しました"); route();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// ---------- person ----------
+async function renderPerson(email) {
+  setChrome({back: true});
+  const c = await api("GET", "/api/channels/" + encodeURIComponent(email));
+  const p = c.peer;
+  const pname = p.name || p.email.split("@")[0];
+  document.title = `${pname} - わりかん帳`;
+  app.innerHTML = `
+    <section class="card" style="text-align:center;padding:24px">
+      <div class="avatar" style="width:56px;height:56px;border-radius:28px;font-size:24px;margin:0 auto 12px">${esc(initial(pname))}</div>
+      <div class="title-l">${esc(pname)}</div>
+      <div class="body-m on-var">${esc(p.email)}</div>
+      <div class="headline-s balance-big ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${balanceText(c.balance, pname)}</div>
+      <div class="body-s on-var">state #${c.nonce} · 払いすぎた分は次回以降の記録で自動的に調整されます</div>
+      <div class="actions" style="justify-content:center;margin-top:16px">
+        ${c.balance ? `<button class="btn filled sl" id="settle"><span class="icon">${c.balance < 0 ? "north_east" : "south_west"}</span>${yen(c.balance)} ${c.balance < 0 ? "払った" : "貰った"}</button>` : ""}
+        <button class="btn ${c.balance ? "tonal" : "filled"} sl" id="rec"><span class="icon">add</span>記録する</button>
+      </div>
+    </section>
+    <div class="section-head"><h2 class="title-m">履歴</h2></div>
+    ${c.txs.length ? `<div class="list">${c.txs.map(t => txItem(t, {link: false})).join("")}</div>` : `<div class="card empty"><span class="icon">receipt_long</span>まだ記録がありません</div>`}`;
+  bindActions(route);
+  $("#rec").onclick = () => openForm({peer: p.email});
+  if ($("#settle")) $("#settle").onclick = () => openForm({peer: p.email, dir: c.balance < 0 ? "me" : "peer", amount: Math.abs(c.balance)});
+  $("#fab").onclick = () => openForm({peer: p.email});
+}
+
+// ---------- users ----------
+const uname = u => u.name || u.email.split("@")[0];
+async function loadUsers() { users = await api("GET", "/api/users"); return users; }
+let onUserAdded = null;
+function openAddUser(onDone) {
+  onUserAdded = onDone;
+  $("#uf").reset(); $("#uerr").textContent = "";
+  $("#udlg").showModal(); $("#uemail").focus();
+}
+$("#uf").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const u = await api("POST", "/api/users", {email: $("#uemail").value, name: $("#uname").value});
+    await loadUsers();
+    $("#udlg").close();
+    toast(`${uname(u)} を追加しました`);
+    if (onUserAdded) onUserAdded(u);
+  } catch (err) { $("#uerr").textContent = err.message; }
+};
+
+// ---------- record form ----------
+const dlg = $("#dlg");
+const HELP = {me: "相手の分を立て替えた・相手にお金を返した", peer: "相手に立て替えてもらった・相手からお金を受け取った"};
+function syncDir() {
+  const v = $("input[name=dir]:checked").value;
+  $("#dirhelp").textContent = HELP[v];
+  $("#tsubmit").textContent = "承認を依頼";
+}
+$$("input[name=dir]").forEach(r => r.onchange = syncDir);
+function renderPeerSelect(selected) {
+  $("#tpeer").innerHTML = `<option value="">選択してください</option>` +
+    users.map(u => `<option value="${esc(u.email)}">${esc(uname(u))}（${esc(u.email)}）</option>`).join("");
+  $("#tpeer").value = selected || "";
+}
+async function openForm({peer = "", dir = "me", amount = ""}) {
+  try { await loadUsers(); } catch (e) { toast(e.message); return; }
+  $("#tf").reset(); $("#tprev").innerHTML = ""; $("#terr").textContent = ""; $("#attach").open = false;
+  $(`input[name=dir][value=${dir}]`).checked = true; syncDir();
+  renderPeerSelect(peer);
+  $("#tamount").value = amount;
+  $("#tsubmit").disabled = false;
+  dlg.showModal();
+}
+$("#paddu").onclick = () => openAddUser(u => renderPeerSelect(u.email));
+$("#timgs").onchange = () => {
+  const files = [...$("#timgs").files];
+  $("#terr").textContent = files.length > 5 ? "画像は5枚までです" : "";
+  $("#tprev").innerHTML = "";
+  files.slice(0, 5).forEach(f => { const im = document.createElement("img"); im.src = URL.createObjectURL(f); $("#tprev").appendChild(im); });
+};
+
+// Shrink photos before upload so phone screenshots stay small. GIFs are sent as-is.
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 400 * 1024) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+    return blob && blob.size < file.size ? new File([blob], "photo.jpg", {type: "image/jpeg"}) : file;
+  } catch { return file; }
+}
+
+$("#tf").onsubmit = async e => {
+  e.preventDefault();
+  const btn = $("#tsubmit");
+  try {
+    if (!$("#tpeer").value) throw new Error("相手を選んでください");
+    if (!(parseInt($("#tamount").value, 10) > 0)) throw new Error("金額を入力してください");
+    const files = [...$("#timgs").files];
+    if (files.length > 5) throw new Error("画像は5枚までです");
+    btn.disabled = true; btn.textContent = "送信中…";
+    const fd = new FormData();
+    fd.append("kind", "payment");
+    fd.append("peer", $("#tpeer").value);
+    fd.append("creditor", $("input[name=dir]:checked").value);
+    fd.append("amount", $("#tamount").value);
+    fd.append("memo", $("#tmemo").value);
+    fd.append("link", $("#tlink").value);
+    for (const f of files) fd.append("images", await shrink(f));
+    await api("POST", "/api/txs", fd);
+    dlg.close();
+    toast("承認を依頼しました");
+    route();
+  } catch (err) {
+    $("#terr").textContent = err.message;
+    btn.disabled = false; syncDir();
+  }
+};
+
+// ---------- router ----------
+let lastPath = null;
+async function route() {
+  $("#fab").onclick = () => openForm({});
+  try { if (!me) me = await api("GET", "/api/me"); } catch { return; }
+  const m = location.pathname.match(/^\/c\/(.+)$/);
+  try { m ? await renderPerson(decodeURIComponent(m[1])) : await renderHome(); }
+  catch (e) { if (me) app.innerHTML = `<div class="card empty"><span class="icon">error</span>${esc(e.message)}<br><a href="/" data-nav>ホームへ</a></div>`; }
+  if (lastPath !== location.pathname) scrollTo(0, 0);
+  lastPath = location.pathname;
+}
+window.onpopstate = route;
+route();
+</script>
+</body>
+</html>
