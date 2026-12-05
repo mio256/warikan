@@ -5,11 +5,10 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"io"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -412,41 +411,14 @@ func main() {
 			fail(w, 400, "内容を入力してください")
 			return
 		}
-		if link != "" {
-			u, err := url.Parse(link)
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(link) > 500 {
-				fail(w, 400, "リンクは http(s):// で始まるURLにしてください")
-				return
-			}
-		}
-		files := r.MultipartForm.File["images"]
-		if len(files) > maxImages {
-			fail(w, 400, "画像は5枚までです")
+		if msg := checkLink(link); msg != "" {
+			fail(w, 400, msg)
 			return
 		}
-		type img struct {
-			name string
-			data []byte
-		}
-		var imgs []img
-		for _, fh := range files {
-			f, err := fh.Open()
-			if err != nil {
-				fail(w, 400, "画像を読み込めませんでした")
-				return
-			}
-			data, err := io.ReadAll(io.LimitReader(f, maxImgBytes+1))
-			f.Close()
-			if err != nil || len(data) > maxImgBytes {
-				fail(w, 400, "画像は1枚8MBまでです")
-				return
-			}
-			ext, ok := imgExt[http.DetectContentType(data)]
-			if !ok {
-				fail(w, 400, "画像は JPEG / PNG / GIF / WebP にしてください")
-				return
-			}
-			imgs = append(imgs, img{newID(12) + ext, data})
+		imgs, msg := readImages(r)
+		if msg != "" {
+			fail(w, 400, msg)
+			return
 		}
 		peer, err := userByEmail(db, peerEmail)
 		if err != nil {
@@ -454,19 +426,10 @@ func main() {
 			return
 		}
 		id := newID(8)
-		names := []string{}
-		if len(imgs) > 0 {
-			if err := os.MkdirAll(uploadDir(id), 0o755); err != nil {
-				fail(w, 500, "保存に失敗しました")
-				return
-			}
-			for _, im := range imgs {
-				if err := os.WriteFile(filepath.Join(uploadDir(id), im.name), im.data, 0o644); err != nil {
-					fail(w, 500, "保存に失敗しました")
-					return
-				}
-				names = append(names, im.name)
-			}
+		names, err := saveImages(uploadDir(id), imgs)
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
 		}
 		cred, debt := peer.ID, me.ID
 		if creditorIsMe {
@@ -482,56 +445,90 @@ func main() {
 		writeJSON(w, 201, viewTx(*t, me.ID))
 	}))
 
-	// ---- split: I paid, divide among people; one tx per other person ----
+	// ---- split: I paid, divide among people by weight; one tx per other person ----
+	// Multipart: total, memo, link, images, myWeight (0 = I'm not part of it),
+	// members = JSON [{email, weight}].
 	mux.HandleFunc("POST /api/splits", authed(func(w http.ResponseWriter, r *http.Request, me User) {
-		var req struct {
-			Memo      string   `json:"memo"`
-			Total     int64    `json:"total"`
-			Emails    []string `json:"emails"`
-			IncludeMe bool     `json:"includeMe"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14)).Decode(&req) != nil {
-			fail(w, 400, "不正なリクエストです")
+		r.Body = http.MaxBytesReader(w, r.Body, maxImages*maxImgBytes+(1<<20))
+		if err := r.ParseMultipartForm(16 << 20); err != nil {
+			fail(w, 400, "アップロードが大きすぎます（画像は1枚8MBまで）")
 			return
 		}
-		memo := strings.TrimSpace(req.Memo)
-		if memo == "" || len([]rune(memo)) > 500 {
-			fail(w, 400, "内容を入力してください")
+		defer r.MultipartForm.RemoveAll()
+		memo := strings.TrimSpace(r.FormValue("memo"))
+		link := strings.TrimSpace(r.FormValue("link"))
+		if len([]rune(memo)) > 500 {
+			fail(w, 400, "メモは500文字以内にしてください")
 			return
 		}
-		if req.Total <= 0 || req.Total > maxAmount {
+		if msg := checkLink(link); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		total, _ := strconv.ParseInt(r.FormValue("total"), 10, 64)
+		if total <= 0 || total > maxAmount {
 			fail(w, 400, "金額は1〜1億円で入力してください")
+			return
+		}
+		myWeight, err := strconv.ParseInt(r.FormValue("myWeight"), 10, 64)
+		if err != nil || myWeight < 0 || myWeight > maxWeight {
+			fail(w, 400, "割合は1〜99で入力してください")
+			return
+		}
+		var reqMembers []struct {
+			Email  string `json:"email"`
+			Weight int64  `json:"weight"`
+		}
+		if json.Unmarshal([]byte(r.FormValue("members")), &reqMembers) != nil {
+			fail(w, 400, "不正なリクエストです")
 			return
 		}
 		seen := map[string]bool{}
 		var emails []string
-		for _, e := range req.Emails {
-			if strings.TrimSpace(e) == "" {
-				continue
-			}
-			n, ok := normEmail(e)
+		weights := []int64{}
+		for _, m := range reqMembers {
+			e, ok := normEmail(m.Email)
 			if !ok {
-				fail(w, 400, "メールアドレスの形式が正しくありません: "+e)
+				fail(w, 400, "メールアドレスの形式が正しくありません: "+m.Email)
 				return
 			}
-			if n == me.Email || seen[n] {
-				continue
+			if e == me.Email || seen[e] {
+				fail(w, 400, "同じ人が重複しています")
+				return
 			}
-			seen[n] = true
-			emails = append(emails, n)
+			if m.Weight < 1 || m.Weight > maxWeight {
+				fail(w, 400, "割合は1〜99で入力してください")
+				return
+			}
+			seen[e] = true
+			emails = append(emails, e)
+			weights = append(weights, m.Weight)
 		}
 		if len(emails) == 0 || len(emails) > 30 {
-			fail(w, 400, "相手を1〜30人入力してください")
+			fail(w, 400, "相手を1〜30人選んでください")
 			return
 		}
-		n := int64(len(emails))
-		if req.IncludeMe {
+		shares := splitShares(total, myWeight, weights)
+		for _, s := range shares {
+			if s <= 0 {
+				fail(w, 400, "金額が少なすぎて割り切れません")
+				return
+			}
+		}
+		imgs, msg := readImages(r)
+		if msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		n := len(emails)
+		if myWeight > 0 {
 			n++
 		}
-		share := req.Total / n // leftover yen stay with the payer
-		if share <= 0 {
-			fail(w, 400, "金額が少なすぎます")
-			return
+		note := fmt.Sprintf("割り勘・総額 %s・%d人", yenStr(total), n)
+		if memo == "" {
+			memo = note
+		} else {
+			memo += "（" + note + "）"
 		}
 		sid := newID(8)
 		dbtx, err := db.Begin()
@@ -540,23 +537,43 @@ func main() {
 			return
 		}
 		defer dbtx.Rollback()
-		for _, e := range emails {
+		var saved []string // tx ids with files on disk, removed if we fail
+		cleanup := func() {
+			for _, id := range saved {
+				os.RemoveAll(uploadDir(id))
+			}
+		}
+		for i, e := range emails {
 			peer, err := userByEmail(dbtx, e)
 			if err != nil {
+				cleanup()
 				fail(w, 500, "保存に失敗しました")
 				return
 			}
-			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, status, split_id, created_at)
-				VALUES (?, 'expense', ?, ?, ?, ?, ?, 'pending', ?, ?)`, newID(8), me.ID, peer.ID, me.ID, share, memo, sid, now()); err != nil {
+			id := newID(8)
+			names, err := saveImages(uploadDir(id), imgs) // each tx keeps its own copy, so access stays per pair
+			if len(names) > 0 {
+				saved = append(saved, id)
+			}
+			if err != nil {
+				cleanup()
+				fail(w, 500, "保存に失敗しました")
+				return
+			}
+			imgJSON, _ := json.Marshal(names)
+			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, split_id, created_at)
+				VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, me.ID, peer.ID, me.ID, shares[i], memo, link, string(imgJSON), sid, now()); err != nil {
+				cleanup()
 				fail(w, 500, "保存に失敗しました")
 				return
 			}
 		}
 		if dbtx.Commit() != nil {
+			cleanup()
 			fail(w, 500, "保存に失敗しました")
 			return
 		}
-		writeJSON(w, 201, map[string]any{"splitId": sid, "share": share, "count": len(emails)})
+		writeJSON(w, 201, map[string]any{"splitId": sid, "shares": shares, "count": len(emails)})
 	}))
 
 	// ---- accept / reject (counterparty) and cancel (proposer) ----
@@ -621,5 +638,3 @@ func main() {
 	log.Printf("listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, mux))
 }
-
-

@@ -161,6 +161,27 @@ details.attach summary{list-style:none;display:flex;align-items:center;gap:12px;
 details.attach summary::-webkit-details-marker{display:none}
 details.attach[open] summary .more{transform:rotate(180deg)}
 details.attach .content{padding:0 16px 16px;--bg-field:var(--c)}
+/* split members */
+.parts-h{display:flex;align-items:center;justify-content:space-between;margin:20px 4px 4px}
+.parts{border-radius:12px;background:var(--c);overflow:hidden}
+.prow{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 8px 8px 16px}
+.prow + .prow{border-top:1px solid var(--outline-v)}
+.prow .avatar{width:32px;height:32px;font-size:14px}
+.prow .pbody{flex:1;min-width:0}
+.prow .pbody .h{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow.off .pbody{color:var(--on-var)}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--outline);border-radius:20px;height:36px}
+.stepper button{width:36px;height:34px;border:none;background:none;color:var(--on-surface);border-radius:18px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.stepper button:disabled{opacity:.38}
+.stepper button .icon{font-size:18px}
+.stepper .v{min-width:28px;text-align:center;font:500 14px/20px var(--font)}
+.switch{position:relative;width:52px;height:32px;flex:none;margin:0}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.switch .track{position:absolute;inset:0;border-radius:16px;border:2px solid var(--outline);background:var(--c-highest,var(--outline-v));transition:.15s}
+.switch .track::after{content:"";position:absolute;left:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--outline);transition:.15s}
+.switch input:checked + .track{background:var(--primary);border-color:var(--primary)}
+.switch input:checked + .track::after{left:22px;top:2px;width:24px;height:24px;background:var(--on-primary)}
+.switch input:focus-visible + .track{outline:2px solid var(--primary);outline-offset:2px}
 .file-btn{margin-top:16px}
 .file-btn input{display:none}
 
@@ -212,9 +233,16 @@ details.attach .content{padding:0 16px 16px;--bg-field:var(--c)}
       <label class="sl"><input type="radio" name="dir" value="peer"><span class="icon chk">check</span><span class="icon dir">south_west</span>貰った</label>
     </div>
     <div class="supporting" id="dirhelp"></div>
-    <div class="field"><select id="tpeer"></select><span class="icon arrow">arrow_drop_down</span><label for="tpeer">相手</label></div>
-    <button type="button" class="btn text sl" id="paddu" style="margin-top:4px"><span class="icon">person_add</span>ユーザーを追加</button>
     <div class="field has-prefix"><input type="number" id="tamount" inputmode="numeric" min="1" step="1" placeholder=" "><label for="tamount">金額</label><span class="prefix">¥</span></div>
+    <div id="single">
+      <div class="field"><select id="tpeer"></select><span class="icon arrow">arrow_drop_down</span><label for="tpeer">相手</label></div>
+    </div>
+    <div id="multi">
+      <div class="parts-h"><span class="title-s">誰の分？</span><span class="body-s on-var" id="ratiohint"></span></div>
+      <div class="parts" id="parts"></div>
+      <div class="field"><select id="tadd"></select><span class="icon arrow">arrow_drop_down</span><label for="tadd">人を追加</label></div>
+    </div>
+    <button type="button" class="btn text sl" id="paddu" style="margin-top:4px"><span class="icon">person_add</span>ユーザーを追加</button>
     <div class="field"><input type="text" id="tmemo" maxlength="500" placeholder=" "><label for="tmemo">メモ（任意）</label></div>
     <details class="attach" id="attach">
       <summary class="sl"><span class="icon">attach_file</span><span style="flex:1">リンク・写真を添付</span><span class="icon more">expand_more</span></summary>
@@ -549,11 +577,76 @@ $("#uf").onsubmit = async e => {
 
 // ---------- record form ----------
 const dlg = $("#dlg");
-const HELP = {me: "相手の分を立て替えた・相手にお金を返した", peer: "相手に立て替えてもらった・相手からお金を受け取った"};
+const HELP = {me: "立て替えた・お金を返した。複数人で割り勘もできます", peer: "相手に立て替えてもらった・相手からお金を受け取った"};
+// 払った: who the money was for. parts = other people, mine = my own share.
+let parts = [], mine = {on: false, w: 1};
+const dirVal = () => $("input[name=dir]:checked").value;
+const MAXW = 99;
+
+// Same rounding as the server's splitShares: shares round down; if I'm included
+// I absorb the leftover yen, otherwise it goes to the largest remainders.
+function shares(total) {
+  const ws = parts.map(p => p.w), myW = mine.on ? mine.w : 0;
+  const sum = ws.reduce((a, b) => a + b, myW);
+  const out = ws.map(w => Math.floor(total * w / sum));
+  if (!myW && ws.length) {
+    const rem = ws.map((w, i) => [total * w % sum, i]).sort((a, b) => b[0] - a[0]);
+    let left = total - out.reduce((a, b) => a + b, 0);
+    for (let k = 0; left > 0; k++, left--) out[rem[k % rem.length][1]]++;
+  }
+  return {others: out, me: myW ? total - out.reduce((a, b) => a + b, 0) : 0};
+}
+function stepper(key, w) {
+  return `<div class="stepper" aria-label="割合"><button type="button" class="sl" data-step="${key}" data-d="-1" ${w <= 1 ? "disabled" : ""} aria-label="減らす"><span class="icon">remove</span></button><span class="v">${w}</span><button type="button" class="sl" data-step="${key}" data-d="1" ${w >= MAXW ? "disabled" : ""} aria-label="増やす"><span class="icon">add</span></button></div>`;
+}
+function renderParts() {
+  const total = parseInt($("#tamount").value, 10) || 0;
+  const sh = shares(total);
+  const n = parts.length + (mine.on ? 1 : 0);
+  const showW = n >= 2;
+  const amt = v => total > 0 ? yen(v) + " の負担" : "金額を入れると負担額が出ます";
+  const myName = uname(me);
+  const meRow = `<div class="prow ${mine.on ? "" : "off"}">
+      <div class="avatar sec">${esc(initial(myName))}</div>
+      <div class="pbody"><div class="h">自分も含める</div><div class="body-s on-var">${mine.on ? amt(sh.me) : "自分の分は無し"}</div></div>
+      ${mine.on && showW ? stepper("me", mine.w) : ""}
+      <label class="switch"><input type="checkbox" id="tme" ${mine.on ? "checked" : ""} aria-label="自分も含める"><span class="track"></span></label>
+    </div>`;
+  const rows = parts.map((p, i) => {
+    const u = users.find(x => x.email === p.email) || {email: p.email};
+    return `<div class="prow">
+      <div class="avatar">${esc(initial(uname(u)))}</div>
+      <div class="pbody"><div class="h">${esc(uname(u))}</div><div class="body-s on-var">${amt(sh.others[i])}</div></div>
+      ${showW ? stepper(i, p.w) : ""}
+      <button type="button" class="icon-btn sl" data-rm="${i}" aria-label="外す"><span class="icon">close</span></button>
+    </div>`;
+  }).join("");
+  $("#parts").innerHTML = rows + meRow;
+  $("#ratiohint").textContent = showW ? `割合 ${[...parts.map(p => p.w), ...(mine.on ? [mine.w] : [])].join(" : ")}` : "";
+  const left = users.filter(u => !parts.some(p => p.email === u.email));
+  $("#tadd").innerHTML = `<option value="">${parts.length ? "さらに追加…" : "選択してください"}</option>` +
+    left.map(u => `<option value="${esc(u.email)}">${esc(uname(u))}（${esc(u.email)}）</option>`).join("");
+  $("#tme").onchange = e => { mine.on = e.target.checked; renderParts(); };
+  $$("[data-rm]", $("#parts")).forEach(b => b.onclick = () => { parts.splice(+b.dataset.rm, 1); renderParts(); });
+  $$("[data-step]", $("#parts")).forEach(b => b.onclick = () => {
+    const t = b.dataset.step === "me" ? mine : parts[+b.dataset.step];
+    t.w = Math.min(MAXW, Math.max(1, t.w + +b.dataset.d)); renderParts();
+  });
+}
+function addPart(email) { if (email && !parts.some(p => p.email === email)) parts.push({email, w: 1}); renderParts(); }
+$("#tadd").onchange = e => addPart(e.target.value);
+$("#tamount").addEventListener("input", () => { if (dirVal() === "me") renderParts(); });
+
 function syncDir() {
-  const v = $("input[name=dir]:checked").value;
+  const v = dirVal();
   $("#dirhelp").textContent = HELP[v];
   $("#tsubmit").textContent = "承認を依頼";
+  $("#single").classList.toggle("hidden", v !== "peer");
+  $("#multi").classList.toggle("hidden", v !== "me");
+  // carry the chosen person across when switching
+  if (v === "me" && !parts.length && $("#tpeer").value) addPart($("#tpeer").value);
+  if (v === "peer" && !$("#tpeer").value && parts.length) $("#tpeer").value = parts[0].email;
+  if (v === "me") renderParts();
 }
 $$("input[name=dir]").forEach(r => r.onchange = syncDir);
 function renderPeerSelect(selected) {
@@ -564,13 +657,17 @@ function renderPeerSelect(selected) {
 async function openForm({peer = "", dir = "me", amount = ""}) {
   try { await loadUsers(); } catch (e) { toast(e.message); return; }
   $("#tf").reset(); $("#tprev").innerHTML = ""; $("#terr").textContent = ""; $("#attach").open = false;
-  $(`input[name=dir][value=${dir}]`).checked = true; syncDir();
+  parts = peer ? [{email: peer, w: 1}] : []; mine = {on: false, w: 1};
   renderPeerSelect(peer);
   $("#tamount").value = amount;
+  $(`input[name=dir][value=${dir}]`).checked = true; syncDir();
   $("#tsubmit").disabled = false;
   dlg.showModal();
 }
-$("#paddu").onclick = () => openAddUser(u => renderPeerSelect(u.email));
+$("#paddu").onclick = () => openAddUser(u => {
+  renderPeerSelect(dirVal() === "peer" ? u.email : $("#tpeer").value);
+  if (dirVal() === "me") addPart(u.email);
+});
 $("#timgs").onchange = () => {
   const files = [...$("#timgs").files];
   $("#terr").textContent = files.length > 5 ? "画像は5枚までです" : "";
@@ -596,22 +693,35 @@ $("#tf").onsubmit = async e => {
   e.preventDefault();
   const btn = $("#tsubmit");
   try {
-    if (!$("#tpeer").value) throw new Error("相手を選んでください");
-    if (!(parseInt($("#tamount").value, 10) > 0)) throw new Error("金額を入力してください");
+    const dir = dirVal();
+    const total = parseInt($("#tamount").value, 10);
+    if (!(total > 0)) throw new Error("金額を入力してください");
+    if (dir === "peer" && !$("#tpeer").value) throw new Error("相手を選んでください");
+    if (dir === "me" && !parts.length) throw new Error("誰の分か選んでください");
+    if (dir === "me" && shares(total).others.some(v => v <= 0)) throw new Error("金額が少なすぎて割り切れません");
     const files = [...$("#timgs").files];
     if (files.length > 5) throw new Error("画像は5枚までです");
     btn.disabled = true; btn.textContent = "送信中…";
     const fd = new FormData();
-    fd.append("kind", "payment");
-    fd.append("peer", $("#tpeer").value);
-    fd.append("creditor", $("input[name=dir]:checked").value);
-    fd.append("amount", $("#tamount").value);
+    fd.append("amount", total); fd.append("total", total);
     fd.append("memo", $("#tmemo").value);
     fd.append("link", $("#tlink").value);
     for (const f of files) fd.append("images", await shrink(f));
-    await api("POST", "/api/txs", fd);
-    dlg.close();
-    toast("承認を依頼しました");
+    const split = dir === "me" && (parts.length > 1 || mine.on);
+    if (split) {
+      fd.append("myWeight", mine.on ? mine.w : 0);
+      fd.append("members", JSON.stringify(parts.map(p => ({email: p.email, weight: p.w}))));
+      const res = await api("POST", "/api/splits", fd);
+      dlg.close();
+      toast(`${res.count}人に承認を依頼しました`);
+    } else {
+      fd.append("kind", "payment");
+      fd.append("peer", dir === "me" ? parts[0].email : $("#tpeer").value);
+      fd.append("creditor", dir);
+      await api("POST", "/api/txs", fd);
+      dlg.close();
+      toast("承認を依頼しました");
+    }
     route();
   } catch (err) {
     $("#terr").textContent = err.message;
