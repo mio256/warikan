@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 -- is creditor=A, debtor=B, so it reduces what A owed B).
 CREATE TABLE IF NOT EXISTS txs (
 	id          TEXT PRIMARY KEY,
-	kind        TEXT NOT NULL,           -- expense | payment | adjust | netting
+	kind        TEXT NOT NULL,           -- expense | payment | adjust | netting | revert
 	creditor_id INTEGER NOT NULL REFERENCES users(id),
 	debtor_id   INTEGER NOT NULL REFERENCES users(id),
 	proposer_id INTEGER NOT NULL REFERENCES users(id),
@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS txs (
 	status      TEXT NOT NULL,           -- accepted | cancelled (pending/rejected: from before approvals were removed)
 	split_id    TEXT NOT NULL DEFAULT '',
 	netting_id  TEXT NOT NULL DEFAULT '',
+	reverts_id  TEXT NOT NULL DEFAULT '',  -- kind=revert: the tx this one undoes
 	created_at  INTEGER NOT NULL,
 	decided_at  INTEGER NOT NULL DEFAULT 0
 );
@@ -77,6 +78,17 @@ func openDB(path string) (*sql.DB, error) {
 	// inside a transaction can't race each other.
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
+		return nil, err
+	}
+	// Older DBs predate reverts.
+	var hasReverts int
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('txs') WHERE name = 'reverts_id'`).Scan(&hasReverts)
+	if hasReverts == 0 {
+		if _, err := db.Exec(`ALTER TABLE txs ADD COLUMN reverts_id TEXT NOT NULL DEFAULT ''`); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS txs_reverts ON txs(reverts_id)`); err != nil {
 		return nil, err
 	}
 	// Approvals were removed: anything still waiting takes effect as recorded,
@@ -129,23 +141,29 @@ func userByID(q querier, id int64) (User, error) {
 }
 
 type Tx struct {
-	ID        string
-	Kind      string
-	Creditor  User
-	Debtor    User
-	Proposer  User
-	Amount    int64
-	Memo      string
-	Link      string
-	Images    []string
-	Status    string
-	SplitID   string
-	NettingID string
-	CreatedAt int64
-	DecidedAt int64
+	ID          string
+	Kind        string
+	Creditor    User
+	Debtor      User
+	Proposer    User
+	Amount      int64
+	Memo        string
+	Link        string
+	Images      []string
+	Status      string
+	SplitID     string
+	NettingID   string
+	RevertsID   string // this tx undoes RevertsID (kind=revert)
+	RevertsKind string // kind of the tx it undoes
+	RevertsMemo string // memo of the tx it undoes
+	RevertedBy  string // an accepted revert that undoes this tx, if any
+	CreatedAt   int64
+	DecidedAt   int64
 }
 
 const txSelect = `SELECT t.id, t.kind, t.amount, t.memo, t.link, t.images, t.status, t.split_id, t.netting_id,
+	t.reverts_id, COALESCE((SELECT k.kind FROM txs k WHERE k.id = t.reverts_id), ''), COALESCE((SELECT k.memo FROM txs k WHERE k.id = t.reverts_id), ''),
+	COALESCE((SELECT r.id FROM txs r WHERE r.reverts_id = t.id AND r.status = 'accepted' LIMIT 1), ''),
 	t.created_at, t.decided_at, c.id, c.email, c.name, d.id, d.email, d.name, p.id, p.email, p.name
 	FROM txs t JOIN users c ON c.id = t.creditor_id JOIN users d ON d.id = t.debtor_id JOIN users p ON p.id = t.proposer_id `
 
@@ -156,7 +174,7 @@ func scanTxs(rows *sql.Rows) ([]Tx, error) {
 		var t Tx
 		var imgs string
 		if err := rows.Scan(&t.ID, &t.Kind, &t.Amount, &t.Memo, &t.Link, &imgs, &t.Status, &t.SplitID, &t.NettingID,
-			&t.CreatedAt, &t.DecidedAt, &t.Creditor.ID, &t.Creditor.Email, &t.Creditor.Name,
+			&t.RevertsID, &t.RevertsKind, &t.RevertsMemo, &t.RevertedBy, &t.CreatedAt, &t.DecidedAt, &t.Creditor.ID, &t.Creditor.Email, &t.Creditor.Name,
 			&t.Debtor.ID, &t.Debtor.Email, &t.Debtor.Name, &t.Proposer.ID, &t.Proposer.Email, &t.Proposer.Name); err != nil {
 			return nil, err
 		}

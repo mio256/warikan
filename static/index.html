@@ -89,6 +89,8 @@ footer a{color:var(--on-var)}
 .li .trail{text-align:right;white-space:nowrap}
 .avatar{width:40px;height:40px;border-radius:20px;background:var(--primary-c);color:var(--on-primary-c);display:flex;align-items:center;justify-content:center;font:500 16px/1 var(--font);flex:none}
 .avatar.sec{background:var(--sec-c);color:var(--on-sec-c)}
+.avatar.err{background:var(--md-sys-color-error-container);color:var(--md-sys-color-on-error-container)}
+.target{border-radius:12px;background:var(--c);padding:12px 16px;margin-bottom:12px}
 .avatar.ter{background:var(--md-sys-color-tertiary-container);color:var(--md-sys-color-on-tertiary-container)}
 
 /* tx item */
@@ -260,6 +262,30 @@ details.attach .content{padding:0 16px 16px;--bg-field:var(--c)}
   </form>
 </div></dialog>
 
+<!-- revert (指摘) dialog -->
+<dialog id="rdlg" class="full"><div class="inner">
+  <div class="full-bar"><button class="icon-btn sl" data-close aria-label="閉じる"><span class="icon">close</span></button><div class="title" id="rtitle2">指摘する</div></div>
+  <h2 class="headline-s wide" id="rtitle">指摘する</h2>
+  <div class="target" id="rtarget"></div>
+  <p class="body-m on-var" id="rhelp" style="margin:0 0 4px"></p>
+  <form id="rf" novalidate>
+    <div class="field"><textarea id="rmemo" maxlength="500" placeholder=" "></textarea><label for="rmemo">理由</label></div>
+    <details class="attach" id="rattach">
+      <summary class="sl"><span class="icon">attach_file</span><span style="flex:1">リンク・写真を添付</span><span class="icon more">expand_more</span></summary>
+      <div class="content">
+        <div class="field"><input type="url" id="rlink" inputmode="url" placeholder=" "><label for="rlink">リンク（レシート・明細など）</label></div>
+        <label class="btn outlined sl file-btn"><span class="icon">add_photo_alternate</span>写真を選ぶ（5枚まで）<input type="file" id="rimgs" accept="image/jpeg,image/png,image/gif,image/webp" multiple></label>
+        <div class="thumbs" id="rprev"></div>
+      </div>
+    </details>
+    <div class="err-text" id="rerr"></div>
+    <div class="dlg-actions">
+      <button type="button" class="btn text sl" data-close>キャンセル</button>
+      <button class="btn filled sl" id="rsubmit">指摘する</button>
+    </div>
+  </form>
+</div></dialog>
+
 <!-- add user dialog -->
 <dialog id="udlg"><div class="inner">
   <h2 class="headline-s">ユーザーを追加</h2>
@@ -346,14 +372,21 @@ const STATUS = {cancelled: "取り消し済み", rejected: "却下", pending: "�
 function txHeadline(t) {
   const p = esc(t.peer.name);
   if (t.kind === "netting") return `相殺（${p}）`;
+  if (t.kind === "revert") return t.byMe ? `${p}の記録に指摘` : `${p}から指摘`;
   return t.delta > 0 ? `${p}に払った` : `${p}から貰った`;
 }
 
+const txCache = {};
 function txItem(t, {link = true} = {}) {
-  const dim = t.status === "rejected" || t.status === "cancelled";
-  const canCancel = t.byMe && t.status === "accepted" && t.kind !== "netting";
-  const icon = t.kind === "netting" ? "sync_alt" : t.delta > 0 ? "north_east" : "south_west";
-  const av = t.kind === "netting" ? "sec" : t.delta > 0 ? "" : "ter";
+  txCache[t.id] = t;
+  const live = t.status === "accepted" && !t.revertedBy;
+  const dim = !live;
+  const canCancel = t.byMe && live && t.kind !== "netting";
+  const canRevert = !t.byMe && live && t.kind !== "netting";
+  const reRe = t.kind === "revert" && t.revertsKind === "revert";
+  const icon = t.kind === "netting" ? "sync_alt" : t.kind === "revert" ? "flag" : t.delta > 0 ? "north_east" : "south_west";
+  const av = t.kind === "netting" ? "sec" : t.kind === "revert" ? "err" : t.delta > 0 ? "" : "ter";
+  const chip = t.revertedBy ? "指摘で打ち消し" : t.status !== "accepted" ? (STATUS[t.status] || t.status) : "";
   const meta = [fmtDate(t.createdAt), t.byMe ? "あなたが記録" : `${esc(t.peer.name)}が記録`];
   if (t.nonce) meta.push(`#${t.nonce} 残高 ${t.balanceAfter > 0 ? "+" : t.balanceAfter < 0 ? "−" : ""}${yen(t.balanceAfter)}`);
   return `<div class="tx ${dim ? "dim" : ""}">
@@ -363,10 +396,11 @@ function txItem(t, {link = true} = {}) {
         <div class="title-m">${link ? `<a href="/c/${encodeURIComponent(t.peer.email)}" data-nav style="color:inherit;text-decoration:none">${txHeadline(t)}</a>` : txHeadline(t)}</div>
         <div class="title-m num ${t.delta > 0 ? "pos" : "neg"}">${t.delta > 0 ? "+" : "−"}${yen(t.amount)}</div>
       </div>
+      ${t.kind === "revert" ? `<div class="body-s on-var">対象：「${esc(t.revertsMemo || "メモなし")}」${reRe ? "への指摘を打ち消し（元の記録が復活）" : "の記録を打ち消し"}</div>` : ""}
       ${t.memo && t.kind !== "netting" ? `<div class="memo body-m">${esc(t.memo)}</div>` : ""}
       ${t.link ? `<a class="ext body-m" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer nofollow"><span class="icon">link</span>${esc(t.link)}</a>` : ""}
       ${t.images.length ? `<div class="thumbs">${t.images.map(n => `<a href="/files/${t.id}/${esc(n)}" target="_blank" rel="noopener"><img src="/files/${t.id}/${esc(n)}" alt="添付画像" loading="lazy"></a>`).join("")}</div>` : ""}
-      <div class="body-s on-var" style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${t.status !== "accepted" ? `<span class="chip">${STATUS[t.status] || t.status}</span>` : ""}<span style="flex:1">${meta.join(" · ")}</span>${canCancel ? `<button class="btn text sl" style="height:32px;margin:-4px -12px -4px 0" data-tx="${t.id}"><span class="icon">undo</span>取り消す</button>` : ""}</div>
+      <div class="body-s on-var" style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${chip ? `<span class="chip">${chip}</span>` : ""}<span style="flex:1">${meta.join(" · ")}</span>${canCancel ? `<button class="btn text sl" style="height:32px;margin:-4px -12px -4px 0" data-tx="${t.id}"><span class="icon">undo</span>取り消す</button>` : ""}${canRevert ? `<button class="btn text sl" style="height:32px;margin:-4px -12px -4px 0" data-rv="${t.id}"><span class="icon">flag</span>指摘する</button>` : ""}</div>
     </div>
   </div>`;
 }
@@ -393,6 +427,7 @@ function bindActions(after) {
     try { await api("POST", `/api/txs/${b.dataset.tx}/cancel`); toast("取り消しました"); after(); }
     catch (e) { toast(e.message); b.disabled = false; }
   });
+  $$("[data-rv]").forEach(b => b.onclick = () => openRevert(txCache[b.dataset.rv], after));
 }
 
 // ---------- chrome (top bar, menu, fab) ----------
@@ -707,6 +742,50 @@ $("#tf").onsubmit = async e => {
   } catch (err) {
     $("#terr").textContent = err.message;
     btn.disabled = false; syncDir();
+  }
+};
+
+// ---------- revert (指摘) ----------
+let revertTarget = null, revertAfter = null;
+function openRevert(t, after) {
+  revertTarget = t; revertAfter = after;
+  const re = t.kind === "revert";
+  const title = "指摘する";
+  $("#rtitle").textContent = $("#rtitle2").textContent = title;
+  $("#rsubmit").textContent = title; $("#rsubmit").disabled = false;
+  $("#rtarget").innerHTML = `<div style="display:flex;justify-content:space-between;gap:12px"><div class="title-s">${txHeadline(t)}</div><div class="title-s num ${t.delta > 0 ? "pos" : "neg"}">${t.delta > 0 ? "+" : "−"}${yen(t.amount)}</div></div>
+    ${t.memo ? `<div class="body-m">${esc(t.memo)}</div>` : ""}<div class="body-s on-var">${fmtDate(t.createdAt)} · ${esc(t.peer.name)}が記録</div>`;
+  $("#rhelp").textContent = re
+    ? `この指摘を打ち消します。指摘された元の記録がもう一度残高に入ります。`
+    : `この記録を打ち消す記録を作ります。残高から ${t.delta > 0 ? "+" : "−"}${yen(t.amount)} がなくなります。${t.peer.name}がこの指摘に指摘し返すと、元の記録が戻ります。`;
+  $("#rf").reset(); $("#rprev").innerHTML = ""; $("#rerr").textContent = ""; $("#rattach").open = false;
+  $("#rdlg").showModal();
+}
+$("#rimgs").onchange = () => {
+  const files = [...$("#rimgs").files];
+  $("#rerr").textContent = files.length > 5 ? "画像は5枚までです" : "";
+  $("#rprev").innerHTML = "";
+  files.slice(0, 5).forEach(f => { const im = document.createElement("img"); im.src = URL.createObjectURL(f); $("#rprev").appendChild(im); });
+};
+$("#rf").onsubmit = async e => {
+  e.preventDefault();
+  const btn = $("#rsubmit"), label = btn.textContent;
+  try {
+    if (!$("#rmemo").value.trim()) throw new Error("理由を入力してください");
+    const files = [...$("#rimgs").files];
+    if (files.length > 5) throw new Error("画像は5枚までです");
+    btn.disabled = true; btn.textContent = "送信中…";
+    const fd = new FormData();
+    fd.append("memo", $("#rmemo").value);
+    fd.append("link", $("#rlink").value);
+    for (const f of files) fd.append("images", await shrink(f));
+    await api("POST", `/api/txs/${revertTarget.id}/revert`, fd);
+    $("#rdlg").close();
+    toast("指摘しました");
+    (revertAfter || route)();
+  } catch (err) {
+    $("#rerr").textContent = err.message;
+    btn.disabled = false; btn.textContent = label;
   }
 };
 

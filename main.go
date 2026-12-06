@@ -64,6 +64,10 @@ type TxView struct {
 	Status       string   `json:"status"`
 	SplitID      string   `json:"splitId,omitempty"`
 	NettingID    string   `json:"nettingId,omitempty"`
+	RevertsID    string   `json:"revertsId,omitempty"`
+	RevertsKind  string   `json:"revertsKind,omitempty"`
+	RevertsMemo  string   `json:"revertsMemo,omitempty"`
+	RevertedBy   string   `json:"revertedBy,omitempty"`
 	CreatedAt    int64    `json:"createdAt"`
 	DecidedAt    int64    `json:"decidedAt,omitempty"`
 	Nonce        int      `json:"nonce,omitempty"`
@@ -72,7 +76,8 @@ type TxView struct {
 
 func viewTx(t Tx, me int64) TxView {
 	v := TxView{ID: t.ID, Kind: t.Kind, Amount: t.Amount, ByMe: t.Proposer.ID == me, Memo: t.Memo, Link: t.Link,
-		Images: t.Images, Status: t.Status, SplitID: t.SplitID, NettingID: t.NettingID, CreatedAt: t.CreatedAt, DecidedAt: t.DecidedAt}
+		Images: t.Images, Status: t.Status, SplitID: t.SplitID, NettingID: t.NettingID, CreatedAt: t.CreatedAt, DecidedAt: t.DecidedAt,
+		RevertsID: t.RevertsID, RevertsKind: t.RevertsKind, RevertsMemo: t.RevertsMemo, RevertedBy: t.RevertedBy}
 	if t.Creditor.ID == me {
 		v.Delta, v.Peer = t.Amount, t.Debtor
 	} else {
@@ -584,6 +589,10 @@ func main() {
 			fail(w, 400, "相殺の記録は取り消せません")
 			return
 		}
+		if t.RevertedBy != "" {
+			fail(w, 400, "指摘されている記録は取り消せません")
+			return
+		}
 		res, err := db.Exec(`UPDATE txs SET status = 'cancelled', decided_at = ? WHERE id = ? AND status IN ('accepted', 'pending')`, now(), t.ID)
 		if n, _ := res.RowsAffected(); err != nil || n == 0 {
 			fail(w, 409, "すでに取り消されています")
@@ -591,6 +600,81 @@ func main() {
 		}
 		t.Status = "cancelled"
 		writeJSON(w, 200, viewTx(*t, me.ID))
+	}))
+
+	// ---- revert (指摘): undo the other party's record with a reverse tx ----
+	// The revert is an ordinary tx (memo, link, photos) with creditor and debtor
+	// swapped, so it cancels the original in the balance. Reverting a revert
+	// re-creates the original effect.
+	mux.HandleFunc("POST /api/txs/{id}/revert", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxImages*maxImgBytes+(1<<20))
+		if err := r.ParseMultipartForm(16 << 20); err != nil {
+			fail(w, 400, "アップロードが大きすぎます（画像は1枚8MBまで）")
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		memo := strings.TrimSpace(r.FormValue("memo"))
+		link := strings.TrimSpace(r.FormValue("link"))
+		if memo == "" {
+			fail(w, 400, "理由を入力してください")
+			return
+		}
+		if len([]rune(memo)) > 500 {
+			fail(w, 400, "理由は500文字以内にしてください")
+			return
+		}
+		if msg := checkLink(link); msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		imgs, msg := readImages(r)
+		if msg != "" {
+			fail(w, 400, msg)
+			return
+		}
+		dbtx, err := db.Begin()
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		defer dbtx.Rollback()
+		t, err := txByID(dbtx, r.PathValue("id"))
+		if err != nil || (t.Creditor.ID != me.ID && t.Debtor.ID != me.ID) {
+			fail(w, 404, "記録が見つかりません")
+			return
+		}
+		switch {
+		case t.Status != "accepted":
+			fail(w, 400, "この記録は残高に入っていません")
+			return
+		case t.Proposer.ID == me.ID:
+			fail(w, 400, "自分の記録は「取り消す」を使ってください")
+			return
+		case t.Kind == "netting":
+			fail(w, 400, "相殺の記録には指摘できません")
+			return
+		case t.RevertedBy != "":
+			fail(w, 409, "この記録はすでに指摘されています")
+			return
+		}
+		id := newID(8)
+		names, err := saveImages(uploadDir(id), imgs)
+		if err != nil {
+			os.RemoveAll(uploadDir(id))
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		imgJSON, _ := json.Marshal(names)
+		t0 := now()
+		if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, reverts_id, created_at, decided_at)
+			VALUES (?, 'revert', ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?)`,
+			id, t.Debtor.ID, t.Creditor.ID, me.ID, t.Amount, memo, link, string(imgJSON), t.ID, t0, t0); err != nil || dbtx.Commit() != nil {
+			os.RemoveAll(uploadDir(id))
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		nt, _ := txByID(db, id)
+		writeJSON(w, 201, viewTx(*nt, me.ID))
 	}))
 
 	// ---- evidence files: only the two parties can see them ----
