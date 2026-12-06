@@ -255,7 +255,7 @@ details.attach .content{padding:0 16px 16px;--bg-field:var(--c)}
     <div class="err-text" id="terr"></div>
     <div class="dlg-actions">
       <button type="button" class="btn text sl" data-close>キャンセル</button>
-      <button class="btn filled sl" id="tsubmit">承認を依頼</button>
+      <button class="btn filled sl" id="tsubmit">記録する</button>
     </div>
   </form>
 </div></dialog>
@@ -342,7 +342,7 @@ function ask({title, body = "", ok = "OK", danger = false, input = null}) {
 
 // ---------- wording ----------
 const balanceText = (b, name) => b > 0 ? `${esc(name)}から <span class="num">${yen(b)}</span> 貰える` : b < 0 ? `${esc(name)}に <span class="num">${yen(b)}</span> 払う` : "精算済み";
-const STATUS = {pending: "承認待ち", accepted: "確定", rejected: "却下", cancelled: "取り消し", applied: "適用済み", failed: "不成立"};
+const STATUS = {cancelled: "取り消し済み", rejected: "却下", pending: "承認待ち", failed: "不成立"};
 function txHeadline(t) {
   const p = esc(t.peer.name);
   if (t.kind === "netting") return `相殺（${p}）`;
@@ -351,7 +351,7 @@ function txHeadline(t) {
 
 function txItem(t, {link = true} = {}) {
   const dim = t.status === "rejected" || t.status === "cancelled";
-  const needsMe = t.status === "pending" && !t.byMe;
+  const canCancel = t.byMe && t.status === "accepted" && t.kind !== "netting";
   const icon = t.kind === "netting" ? "sync_alt" : t.delta > 0 ? "north_east" : "south_west";
   const av = t.kind === "netting" ? "sec" : t.delta > 0 ? "" : "ter";
   const meta = [fmtDate(t.createdAt), t.byMe ? "あなたが記録" : `${esc(t.peer.name)}が記録`];
@@ -366,16 +366,14 @@ function txItem(t, {link = true} = {}) {
       ${t.memo && t.kind !== "netting" ? `<div class="memo body-m">${esc(t.memo)}</div>` : ""}
       ${t.link ? `<a class="ext body-m" href="${esc(t.link)}" target="_blank" rel="noopener noreferrer nofollow"><span class="icon">link</span>${esc(t.link)}</a>` : ""}
       ${t.images.length ? `<div class="thumbs">${t.images.map(n => `<a href="/files/${t.id}/${esc(n)}" target="_blank" rel="noopener"><img src="/files/${t.id}/${esc(n)}" alt="添付画像" loading="lazy"></a>`).join("")}</div>` : ""}
-      <div class="body-s on-var" style="margin-top:4px">${t.status !== "accepted" ? `<span class="chip ${t.status === "pending" ? "pending" : ""}">${STATUS[t.status]}</span> ` : ""}${meta.join(" · ")}</div>
-      ${needsMe ? `<div class="actions"><button class="btn filled sl" data-tx="${t.id}" data-act="accept"><span class="icon">check</span>承認</button><button class="btn text danger sl" data-tx="${t.id}" data-act="reject">却下</button></div>` : ""}
-      ${t.status === "pending" && t.byMe ? `<div class="actions"><span class="body-s on-var">${esc(t.peer.name)}の承認を待っています</span><button class="btn text sl" data-tx="${t.id}" data-act="cancel">取り消す</button></div>` : ""}
+      <div class="body-s on-var" style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${t.status !== "accepted" ? `<span class="chip">${STATUS[t.status] || t.status}</span>` : ""}<span style="flex:1">${meta.join(" · ")}</span>${canCancel ? `<button class="btn text sl" style="height:32px;margin:-4px -12px -4px 0" data-tx="${t.id}"><span class="icon">undo</span>取り消す</button>` : ""}</div>
     </div>
   </div>`;
 }
 
 function cycleHTML(members) {
   const n = m => m.email === me.email ? "あなた" : esc(m.name);
-  return `<div class="cycle">${members.map(m => `<span class="chip ${m.approved ? "ok" : ""}">${m.approved ? `<span class="icon">check</span>` : ""}${n(m)}</span><span class="icon">arrow_forward</span>`).join("")}<span class="chip">${n(members[0])}</span></div>`;
+  return `<div class="cycle">${members.map(m => `<span class="chip">${n(m)}</span><span class="icon">arrow_forward</span>`).join("")}<span class="chip">${n(members[0])}</span></div>`;
 }
 function nettingItem(n) {
   return `<div class="tx">
@@ -383,25 +381,16 @@ function nettingItem(n) {
     <div class="body">
       <div style="display:flex;justify-content:space-between;gap:12px"><div class="title-m">${n.members.length}人で相殺</div><div class="title-m num">${yen(n.amount)}</div></div>
       ${cycleHTML(n.members)}
-      <div class="body-s on-var"><span class="chip ${n.status === "pending" ? "pending" : n.status === "applied" ? "ok" : ""}">${STATUS[n.status]}</span> 矢印は「借りている相手」。全員の承認で各区間が ${yen(n.amount)} ずつ減ります（お金は動きません）。</div>
-      ${n.needsMyApproval ? `<div class="actions"><button class="btn filled sl" data-net="${n.id}" data-act="approve"><span class="icon">check</span>承認</button><button class="btn text danger sl" data-net="${n.id}" data-act="reject">却下</button></div>` : ""}
+      <div class="body-s on-var">${fmtDate(n.createdAt)} · 矢印は「借りていた相手」。各区間の借りが ${yen(n.amount)} ずつ減りました（お金は動いていません）。</div>
     </div>
   </div>`;
 }
 
 function bindActions(after) {
   $$("[data-tx]").forEach(b => b.onclick = async () => {
-    const act = b.dataset.act;
-    if (act === "reject" && !await ask({title: "この記録を却下しますか？", body: "却下すると残高には反映されません。", ok: "却下", danger: true})) return;
-    if (act === "cancel" && !await ask({title: "この記録を取り消しますか？", ok: "取り消す", danger: true})) return;
+    if (!await ask({title: "この記録を取り消しますか？", body: "残高から外れます。相手の画面からも取り消し済みになります。", ok: "取り消す", danger: true})) return;
     b.disabled = true;
-    try { await api("POST", `/api/txs/${b.dataset.tx}/${act}`); toast({accept: "承認しました", reject: "却下しました", cancel: "取り消しました"}[act]); after(); }
-    catch (e) { toast(e.message); b.disabled = false; }
-  });
-  $$("[data-net]").forEach(b => b.onclick = async () => {
-    if (b.dataset.act === "reject" && !await ask({title: "この相殺を却下しますか？", ok: "却下", danger: true})) return;
-    b.disabled = true;
-    try { await api("POST", `/api/nettings/${b.dataset.net}/${b.dataset.act}`); toast(b.dataset.act === "approve" ? "承認しました" : "却下しました"); after(); }
+    try { await api("POST", `/api/txs/${b.dataset.tx}/cancel`); toast("取り消しました"); after(); }
     catch (e) { toast(e.message); b.disabled = false; }
   });
 }
@@ -446,7 +435,7 @@ async function renderLogin() {
   app.innerHTML = `<div class="login">
     <div class="logo"><span class="icon">handshake</span></div>
     <h1 class="headline-s" style="margin:0 0 8px">わりかん帳</h1>
-    <p class="body-m on-var" style="margin:0 0 32px">払った・貰ったを記録するだけ。<br>相手が承認した記録だけが残高に反映され、払いすぎも後でまとめて調整できます。</p>
+    <p class="body-m on-var" style="margin:0 0 32px">払った・貰ったを記録するだけ。<br>記録はすぐ残高に反映され、払いすぎも後でまとめて調整できます。</p>
     ${config.googleClientId ? `<div id="gbtn" style="min-height:44px;display:flex;justify-content:center"></div>` : ""}
     ${config.emailLogin ? `<form id="lf" novalidate>
       <div class="field"><input type="email" id="lemail" placeholder=" " autocomplete="email"><label for="lemail">メールアドレス</label></div>
@@ -481,12 +470,7 @@ async function renderHome() {
   setChrome();
   document.title = "わりかん帳";
   const d = await api("GET", "/api/dashboard");
-  const netPending = d.nettings.filter(n => n.status === "pending");
-  const netMine = netPending.filter(n => n.needsMyApproval);
-  const netOthers = netPending.filter(n => !n.needsMyApproval);
-  const netDone = d.nettings.filter(n => n.status !== "pending");
   const net = d.owedToMe - d.iOwe;
-  const inboxCount = d.inbox.length + netMine.length;
   app.innerHTML = `
     <section class="summary">
       <div class="body-m">差し引き</div>
@@ -498,32 +482,29 @@ async function renderHome() {
       <div class="actions"><button class="btn tonal sl" id="suggest"><span class="icon">sync_alt</span>相殺を探す</button></div>
     </section>
 
-    ${inboxCount ? `<div class="section-head"><h2 class="title-m">承認待ち（${inboxCount}）</h2></div>
-      <div class="list">${netMine.map(nettingItem).join("")}${d.inbox.map(t => txItem(t)).join("")}</div>` : ""}
-
     <div class="section-head"><h2 class="title-m">相手</h2><button class="btn text sl" id="addu"><span class="icon">person_add</span>追加</button></div>
     ${d.channels.length ? `<div class="list">${d.channels.map(c => `
       <a class="li sl" href="/c/${encodeURIComponent(c.peer.email)}" data-nav>
         <div class="avatar">${esc(initial(c.peer.name))}</div>
-        <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${c.pending ? `承認待ち ${c.pending}件 · ` : ""}${esc(c.peer.email)}</div></div>
+        <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${esc(c.peer.email)}</div></div>
         <div class="trail body-m ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${c.balance > 0 ? "貰える" : c.balance < 0 ? "払う" : "精算済み"}${c.balance ? `<div class="title-m num">${yen(c.balance)}</div>` : ""}</div>
       </a>`).join("")}</div>`
       : `<div class="card empty"><span class="icon">group</span>まだ記録がありません。<br>右下の「記録する」から始めましょう。</div>`}
 
-    ${d.outgoing.length ? `<div class="section-head"><h2 class="title-m">相手の承認待ち</h2></div><div class="list">${d.outgoing.map(t => txItem(t)).join("")}</div>` : ""}
-    ${netOthers.length || netDone.length ? `<div class="section-head"><h2 class="title-m">相殺</h2></div><div class="list">${[...netOthers, ...netDone].map(nettingItem).join("")}</div>` : ""}`;
+    ${d.recent.length ? `<div class="section-head"><h2 class="title-m">最近の記録</h2></div><div class="list">${d.recent.slice(0, 5).map(t => txItem(t)).join("")}</div>` : ""}
+    ${d.nettings.length ? `<div class="section-head"><h2 class="title-m">相殺</h2></div><div class="list">${d.nettings.map(nettingItem).join("")}</div>` : ""}`;
   bindActions(route);
   $("#addu").onclick = () => openAddUser(u => go("/c/" + encodeURIComponent(u.email)));
   $("#suggest").onclick = async () => {
     try {
       const s = await api("GET", "/api/nettings/suggest");
       if (!s.cycle) { toast("いま相殺できる借りの輪は見つかりませんでした"); return; }
-      const ok = await ask({title: "相殺を提案しますか？",
-        body: `${cycleHTML(s.cycle.map(u => ({...u, approved: false})))}<p style="margin:8px 0 0">借りが一周しているので、全員の借りを <b>${yen(s.amount)}</b> ずつ減らせます。お金は動きません。全員が承認すると反映されます。</p>`,
-        ok: "提案する"});
+      const ok = await ask({title: "相殺しますか？",
+        body: `${cycleHTML(s.cycle)}<p style="margin:8px 0 0">借りが一周しているので、全員の借りを <b>${yen(s.amount)}</b> ずつ減らせます。お金は動かず、それぞれの差し引きも変わりません。すぐに反映されます。</p>`,
+        ok: "相殺する"});
       if (!ok) return;
       await api("POST", "/api/nettings", {emails: s.cycle.map(u => u.email), amount: s.amount});
-      toast("相殺を提案しました"); route();
+      toast("相殺しました"); route();
     } catch (e) { toast(e.message); }
   };
 }
@@ -640,7 +621,7 @@ $("#tamount").addEventListener("input", () => { if (dirVal() === "me") renderPar
 function syncDir() {
   const v = dirVal();
   $("#dirhelp").textContent = HELP[v];
-  $("#tsubmit").textContent = "承認を依頼";
+  $("#tsubmit").textContent = "記録する";
   $("#single").classList.toggle("hidden", v !== "peer");
   $("#multi").classList.toggle("hidden", v !== "me");
   // carry the chosen person across when switching
@@ -713,14 +694,14 @@ $("#tf").onsubmit = async e => {
       fd.append("members", JSON.stringify(parts.map(p => ({email: p.email, weight: p.w}))));
       const res = await api("POST", "/api/splits", fd);
       dlg.close();
-      toast(`${res.count}人に承認を依頼しました`);
+      toast(`${res.count}人分を記録しました`);
     } else {
       fd.append("kind", "payment");
       fd.append("peer", dir === "me" ? parts[0].email : $("#tpeer").value);
       fd.append("creditor", dir);
       await api("POST", "/api/txs", fd);
       dlg.close();
-      toast("承認を依頼しました");
+      toast("記録しました");
     }
     route();
   } catch (err) {

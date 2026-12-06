@@ -13,24 +13,14 @@ import (
 
 const maxCycle = 6
 
-type NettingMember struct {
-	User
-	Approved bool `json:"approved"`
-}
-
-func (m NettingMember) MarshalJSON() ([]byte, error) {
-	return json.Marshal(map[string]any{"email": m.Email, "name": m.Display(), "approved": m.Approved})
-}
-
 type NettingView struct {
-	ID              string          `json:"id"`
-	Amount          int64           `json:"amount"`
-	Members         []NettingMember `json:"members"` // members[i] owes members[i+1]; last owes first
-	Proposer        User            `json:"proposer"`
-	Status          string          `json:"status"`
-	NeedsMyApproval bool            `json:"needsMyApproval"`
-	CreatedAt       int64           `json:"createdAt"`
-	DecidedAt       int64           `json:"decidedAt,omitempty"`
+	ID        string `json:"id"`
+	Amount    int64  `json:"amount"`
+	Members   []User `json:"members"` // members[i] owed members[i+1]; last owed first
+	Proposer  User   `json:"proposer"`
+	Status    string `json:"status"`
+	CreatedAt int64  `json:"createdAt"`
+	DecidedAt int64  `json:"decidedAt,omitempty"`
 }
 
 // bestCycle finds the cycle through me with the largest bottleneck amount.
@@ -86,33 +76,19 @@ func loadNetting(q querier, id string, me int64) (*NettingView, []int64, error) 
 	}
 	var ids []int64
 	json.Unmarshal([]byte(membersJSON), &ids)
-	approved := map[int64]bool{}
-	rows, err := q.Query(`SELECT user_id FROM netting_approvals WHERE netting_id = ?`, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	for rows.Next() {
-		var u int64
-		rows.Scan(&u)
-		approved[u] = true
-	}
-	rows.Close()
 	for _, uid := range ids {
 		u, err := userByID(q, uid)
 		if err != nil {
 			return nil, nil, err
 		}
-		n.Members = append(n.Members, NettingMember{u, approved[uid]})
-		if uid == me && !approved[uid] && n.Status == "pending" {
-			n.NeedsMyApproval = true
-		}
+		n.Members = append(n.Members, u)
 	}
 	n.Proposer, _ = userByID(q, proposer)
 	return &n, ids, nil
 }
 
 func myNettings(q querier, me int64) ([]NettingView, error) {
-	rows, err := q.Query(`SELECT id, members FROM nettings WHERE status = 'pending' OR decided_at > ? ORDER BY created_at DESC`, now()-30*24*3600)
+	rows, err := q.Query(`SELECT id, members FROM nettings WHERE status = 'applied' AND decided_at > ? ORDER BY created_at DESC`, now()-30*24*3600)
 	if err != nil {
 		return nil, err
 	}
@@ -200,16 +176,23 @@ func registerNetting(mux *http.ServeMux, db *sql.DB, authed func(func(http.Respo
 			fail(w, 409, "残高が変わったため、この相殺はできません。再読み込みしてください")
 			return
 		}
+		// No approval step: a cycle leaves everyone's net position unchanged, so apply it now.
 		id := newID(8)
+		t := now()
 		mj, _ := json.Marshal(ids)
-		if _, err := dbtx.Exec(`INSERT INTO nettings (id, amount, members, proposer_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)`,
-			id, req.Amount, string(mj), me.ID, now()); err != nil {
+		if _, err := dbtx.Exec(`INSERT INTO nettings (id, amount, members, proposer_id, status, created_at, decided_at) VALUES (?, ?, ?, ?, 'applied', ?, ?)`,
+			id, req.Amount, string(mj), me.ID, t, t); err != nil {
 			fail(w, 500, "保存に失敗しました")
 			return
 		}
-		if _, err := dbtx.Exec(`INSERT INTO netting_approvals VALUES (?, ?, ?)`, id, me.ID, now()); err != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
+		for i, u := range ids {
+			v := ids[(i+1)%len(ids)]
+			// u owed v; record a state update that reduces it.
+			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, status, netting_id, created_at, decided_at)
+				VALUES (?, 'netting', ?, ?, ?, ?, '相殺', 'accepted', ?, ?, ?)`, newID(8), u, v, me.ID, req.Amount, id, t, t); err != nil {
+				fail(w, 500, "保存に失敗しました")
+				return
+			}
 		}
 		if dbtx.Commit() != nil {
 			fail(w, 500, "保存に失敗しました")
@@ -217,67 +200,6 @@ func registerNetting(mux *http.ServeMux, db *sql.DB, authed func(func(http.Respo
 		}
 		n, _, _ := loadNetting(db, id, me.ID)
 		writeJSON(w, 201, n)
-	}))
-
-	mux.HandleFunc("POST /api/nettings/{id}/{action}", authed(func(w http.ResponseWriter, r *http.Request, me User) {
-		action := r.PathValue("action")
-		if action != "approve" && action != "reject" {
-			http.NotFound(w, r)
-			return
-		}
-		dbtx, err := db.Begin()
-		if err != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
-		}
-		defer dbtx.Rollback()
-		n, ids, err := loadNetting(dbtx, r.PathValue("id"), me.ID)
-		if err != nil || !contains64(ids, me.ID) {
-			fail(w, 404, "相殺の提案が見つかりません")
-			return
-		}
-		if n.Status != "pending" {
-			fail(w, 400, "この提案はすでに確定しています")
-			return
-		}
-		t := now()
-		if action == "reject" {
-			dbtx.Exec(`UPDATE nettings SET status = 'rejected', decided_at = ? WHERE id = ?`, t, n.ID)
-		} else {
-			dbtx.Exec(`INSERT OR IGNORE INTO netting_approvals VALUES (?, ?, ?)`, n.ID, me.ID, t)
-			var count int
-			dbtx.QueryRow(`SELECT COUNT(*) FROM netting_approvals WHERE netting_id = ?`, n.ID).Scan(&count)
-			if count == len(ids) {
-				// Everyone signed: re-check balances and apply all edges atomically.
-				g, err := owesGraph(dbtx)
-				if err != nil {
-					fail(w, 500, "保存に失敗しました")
-					return
-				}
-				if cycleCapacity(g, ids) < n.Amount {
-					dbtx.Exec(`UPDATE nettings SET status = 'failed', decided_at = ? WHERE id = ?`, t, n.ID)
-				} else {
-					var proposer int64
-					dbtx.QueryRow(`SELECT proposer_id FROM nettings WHERE id = ?`, n.ID).Scan(&proposer)
-					for i, u := range ids {
-						v := ids[(i+1)%len(ids)]
-						// u owed v; record a state update that reduces it.
-						if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, status, netting_id, created_at, decided_at)
-							VALUES (?, 'netting', ?, ?, ?, ?, '相殺', 'accepted', ?, ?, ?)`, newID(8), u, v, proposer, n.Amount, n.ID, t, t); err != nil {
-							fail(w, 500, "保存に失敗しました")
-							return
-						}
-					}
-					dbtx.Exec(`UPDATE nettings SET status = 'applied', decided_at = ? WHERE id = ?`, t, n.ID)
-				}
-			}
-		}
-		if dbtx.Commit() != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
-		}
-		n, _, _ = loadNetting(db, n.ID, me.ID)
-		writeJSON(w, 200, n)
 	}))
 }
 

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	created_at INTEGER NOT NULL
 );
 -- A tx is one channel state update between two people.
--- Once accepted, debtor owes creditor "amount" more (a payment sent from A to B
+-- Once accepted (immediately on creation), debtor owes creditor "amount" more (a payment sent from A to B
 -- is creditor=A, debtor=B, so it reduces what A owed B).
 CREATE TABLE IF NOT EXISTS txs (
 	id          TEXT PRIMARY KEY,
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS txs (
 	memo        TEXT NOT NULL DEFAULT '',
 	link        TEXT NOT NULL DEFAULT '',
 	images      TEXT NOT NULL DEFAULT '[]',
-	status      TEXT NOT NULL,           -- pending | accepted | rejected | cancelled
+	status      TEXT NOT NULL,           -- accepted | cancelled (pending/rejected: from before approvals were removed)
 	split_id    TEXT NOT NULL DEFAULT '',
 	netting_id  TEXT NOT NULL DEFAULT '',
 	created_at  INTEGER NOT NULL,
@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS nettings (
 	created_at  INTEGER NOT NULL,
 	decided_at  INTEGER NOT NULL DEFAULT 0
 );
+-- netting_approvals is unused since approvals were removed; kept so old DBs still open.
 CREATE TABLE IF NOT EXISTS netting_approvals (
 	netting_id TEXT NOT NULL REFERENCES nettings(id),
 	user_id    INTEGER NOT NULL REFERENCES users(id),
@@ -76,6 +77,12 @@ func openDB(path string) (*sql.DB, error) {
 	// inside a transaction can't race each other.
 	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
+		return nil, err
+	}
+	// Approvals were removed: anything still waiting takes effect as recorded,
+	// and netting proposals nobody finished approving are dropped.
+	if _, err := db.Exec(`UPDATE txs SET status = 'accepted', decided_at = created_at WHERE status = 'pending';
+		UPDATE nettings SET status = 'rejected', decided_at = created_at WHERE status = 'pending'`); err != nil {
 		return nil, err
 	}
 	return db, nil

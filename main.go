@@ -281,12 +281,11 @@ func main() {
 		type channel struct {
 			Peer    User  `json:"peer"`
 			Balance int64 `json:"balance"`
-			Pending int   `json:"pending"`
 			LastAt  int64 `json:"lastAt"`
 		}
 		chans := map[string]*channel{}
 		var order []string
-		inbox, outgoing, recent := []TxView{}, []TxView{}, []TxView{}
+		recent := []TxView{}
 		var owedToMe, iOwe int64
 		for _, t := range txs {
 			v := viewTx(t, me.ID)
@@ -296,16 +295,8 @@ func main() {
 				chans[v.Peer.Email] = c
 				order = append(order, v.Peer.Email)
 			}
-			switch t.Status {
-			case "accepted":
+			if t.Status == "accepted" {
 				c.Balance += v.Delta
-			case "pending":
-				c.Pending++
-				if v.ByMe {
-					outgoing = append(outgoing, v)
-				} else {
-					inbox = append(inbox, v)
-				}
 			}
 			if len(recent) < 15 {
 				recent = append(recent, v)
@@ -326,7 +317,7 @@ func main() {
 			fail(w, 500, "読み込みに失敗しました")
 			return
 		}
-		writeJSON(w, 200, map[string]any{"me": me, "channels": list, "inbox": inbox, "outgoing": outgoing,
+		writeJSON(w, 200, map[string]any{"me": me, "channels": list,
 			"recent": recent, "nettings": nets, "owedToMe": owedToMe, "iOwe": iOwe})
 	}))
 
@@ -436,8 +427,9 @@ func main() {
 			cred, debt = me.ID, peer.ID
 		}
 		imgJSON, _ := json.Marshal(names)
-		if _, err := db.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`, id, kind, cred, debt, me.ID, amount, memo, link, string(imgJSON), now()); err != nil {
+		t0 := now()
+		if _, err := db.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, created_at, decided_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)`, id, kind, cred, debt, me.ID, amount, memo, link, string(imgJSON), t0, t0); err != nil {
 			fail(w, 500, "保存に失敗しました")
 			return
 		}
@@ -561,8 +553,9 @@ func main() {
 				return
 			}
 			imgJSON, _ := json.Marshal(names)
-			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, split_id, created_at)
-				VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`, id, me.ID, peer.ID, me.ID, shares[i], memo, link, string(imgJSON), sid, now()); err != nil {
+			t0 := now()
+			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, link, images, status, split_id, created_at, decided_at)
+				VALUES (?, 'expense', ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?, ?)`, id, me.ID, peer.ID, me.ID, shares[i], memo, link, string(imgJSON), sid, t0, t0); err != nil {
 				cleanup()
 				fail(w, 500, "保存に失敗しました")
 				return
@@ -576,40 +569,29 @@ func main() {
 		writeJSON(w, 201, map[string]any{"splitId": sid, "shares": shares, "count": len(emails)})
 	}))
 
-	// ---- accept / reject (counterparty) and cancel (proposer) ----
-	decide := func(action string) http.HandlerFunc {
-		return authed(func(w http.ResponseWriter, r *http.Request, me User) {
-			t, err := txByID(db, r.PathValue("id"))
-			if err != nil || (t.Creditor.ID != me.ID && t.Debtor.ID != me.ID) {
-				fail(w, 404, "記録が見つかりません")
-				return
-			}
-			if t.Status != "pending" {
-				fail(w, 400, "この記録はすでに確定しています")
-				return
-			}
-			byMe := t.Proposer.ID == me.ID
-			status := map[string]string{"accept": "accepted", "reject": "rejected", "cancel": "cancelled"}[action]
-			if (action == "cancel") != byMe {
-				if byMe {
-					fail(w, 403, "自分の提案は相手が承認します")
-				} else {
-					fail(w, 403, "取り消せるのは提案した本人だけです")
-				}
-				return
-			}
-			res, err := db.Exec(`UPDATE txs SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'`, status, now(), t.ID)
-			if n, _ := res.RowsAffected(); err != nil || n == 0 {
-				fail(w, 409, "更新に失敗しました。再読み込みしてください")
-				return
-			}
-			t.Status = status
-			writeJSON(w, 200, viewTx(*t, me.ID))
-		})
-	}
-	mux.HandleFunc("POST /api/txs/{id}/accept", decide("accept"))
-	mux.HandleFunc("POST /api/txs/{id}/reject", decide("reject"))
-	mux.HandleFunc("POST /api/txs/{id}/cancel", decide("cancel"))
+	// ---- cancel: whoever recorded it can take it back (no approval step) ----
+	mux.HandleFunc("POST /api/txs/{id}/cancel", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		t, err := txByID(db, r.PathValue("id"))
+		if err != nil || (t.Creditor.ID != me.ID && t.Debtor.ID != me.ID) {
+			fail(w, 404, "記録が見つかりません")
+			return
+		}
+		if t.Proposer.ID != me.ID {
+			fail(w, 403, "取り消せるのは記録した本人だけです")
+			return
+		}
+		if t.Kind == "netting" {
+			fail(w, 400, "相殺の記録は取り消せません")
+			return
+		}
+		res, err := db.Exec(`UPDATE txs SET status = 'cancelled', decided_at = ? WHERE id = ? AND status IN ('accepted', 'pending')`, now(), t.ID)
+		if n, _ := res.RowsAffected(); err != nil || n == 0 {
+			fail(w, 409, "すでに取り消されています")
+			return
+		}
+		t.Status = "cancelled"
+		writeJSON(w, 200, viewTx(*t, me.ID))
+	}))
 
 	// ---- evidence files: only the two parties can see them ----
 	mux.HandleFunc("GET /files/{id}/{name}", authed(func(w http.ResponseWriter, r *http.Request, me User) {
