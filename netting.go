@@ -1,15 +1,14 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 )
 
 // Cycle netting: if A owes B, B owes C and C owes A, everyone's debt along the
 // cycle can be reduced by the smallest edge without any real money moving.
-// Like multi-hop routing, it needs every member's consent; balances are
-// re-checked at the moment the last approval lands.
+// Nobody's net position changes, so it is applied at once (no approvals);
+// balances are re-checked inside the same DB transaction.
 
 const maxCycle = 6
 
@@ -65,26 +64,26 @@ func cycleCapacity(g map[int64]map[int64]int64, ids []int64) int64 {
 	return c
 }
 
-func loadNetting(q querier, id string, me int64) (*NettingView, []int64, error) {
+func loadNetting(q querier, id string) (*NettingView, error) {
 	var n NettingView
 	var membersJSON string
 	var proposer int64
 	err := q.QueryRow(`SELECT id, amount, members, proposer_id, status, created_at, decided_at FROM nettings WHERE id = ?`, id).
 		Scan(&n.ID, &n.Amount, &membersJSON, &proposer, &n.Status, &n.CreatedAt, &n.DecidedAt)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var ids []int64
 	json.Unmarshal([]byte(membersJSON), &ids)
 	for _, uid := range ids {
 		u, err := userByID(q, uid)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		n.Members = append(n.Members, u)
 	}
 	n.Proposer, _ = userByID(q, proposer)
-	return &n, ids, nil
+	return &n, nil
 }
 
 func myNettings(q querier, me int64) ([]NettingView, error) {
@@ -108,7 +107,7 @@ func myNettings(q querier, me int64) ([]NettingView, error) {
 	rows.Close()
 	out := []NettingView{}
 	for _, id := range ids {
-		n, _, err := loadNetting(q, id, me)
+		n, err := loadNetting(q, id)
 		if err != nil {
 			return nil, err
 		}
@@ -117,97 +116,88 @@ func myNettings(q querier, me int64) ([]NettingView, error) {
 	return out, nil
 }
 
-func registerNetting(mux *http.ServeMux, db *sql.DB, authed func(func(http.ResponseWriter, *http.Request, User)) http.HandlerFunc) {
-	mux.HandleFunc("GET /api/nettings/suggest", authed(func(w http.ResponseWriter, r *http.Request, me User) {
-		g, err := owesGraph(db)
-		if err != nil {
-			fail(w, 500, "読み込みに失敗しました")
-			return
-		}
-		ids, amt := bestCycle(g, me.ID)
-		if ids == nil {
-			writeJSON(w, 200, map[string]any{"cycle": nil})
-			return
-		}
-		var members []User
-		for _, id := range ids {
-			u, _ := userByID(db, id)
-			members = append(members, u)
-		}
-		writeJSON(w, 200, map[string]any{"cycle": members, "amount": amt})
-	}))
-
-	mux.HandleFunc("POST /api/nettings", authed(func(w http.ResponseWriter, r *http.Request, me User) {
-		var req struct {
-			Emails []string `json:"emails"`
-			Amount int64    `json:"amount"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || len(req.Emails) < 3 || len(req.Emails) > maxCycle {
-			fail(w, 400, "不正なリクエストです")
-			return
-		}
-		dbtx, err := db.Begin()
-		if err != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
-		}
-		defer dbtx.Rollback()
-		var ids []int64
-		seen := map[int64]bool{}
-		for _, e := range req.Emails {
-			var id int64
-			if dbtx.QueryRow(`SELECT id FROM users WHERE email = ?`, e).Scan(&id) != nil || seen[id] {
-				fail(w, 400, "相殺の経路が正しくありません")
-				return
-			}
-			seen[id] = true
-			ids = append(ids, id)
-		}
-		if !seen[me.ID] {
-			fail(w, 400, "自分が含まれる相殺だけ提案できます")
-			return
-		}
-		g, err := owesGraph(dbtx)
-		if err != nil {
-			fail(w, 500, "読み込みに失敗しました")
-			return
-		}
-		if req.Amount <= 0 || cycleCapacity(g, ids) < req.Amount {
-			fail(w, 409, "残高が変わったため、この相殺はできません。再読み込みしてください")
-			return
-		}
-		// No approval step: a cycle leaves everyone's net position unchanged, so apply it now.
-		id := newID(8)
-		t := now()
-		mj, _ := json.Marshal(ids)
-		if _, err := dbtx.Exec(`INSERT INTO nettings (id, amount, members, proposer_id, status, created_at, decided_at) VALUES (?, ?, ?, ?, 'applied', ?, ?)`,
-			id, req.Amount, string(mj), me.ID, t, t); err != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
-		}
-		for i, u := range ids {
-			v := ids[(i+1)%len(ids)]
-			// u owed v; record a state update that reduces it.
-			if _, err := dbtx.Exec(`INSERT INTO txs (id, kind, creditor_id, debtor_id, proposer_id, amount, memo, status, netting_id, created_at, decided_at)
-				VALUES (?, 'netting', ?, ?, ?, ?, '相殺', 'accepted', ?, ?, ?)`, newID(8), u, v, me.ID, req.Amount, id, t, t); err != nil {
-				fail(w, 500, "保存に失敗しました")
-				return
-			}
-		}
-		if dbtx.Commit() != nil {
-			fail(w, 500, "保存に失敗しました")
-			return
-		}
-		n, _, _ := loadNetting(db, id, me.ID)
-		writeJSON(w, 201, n)
-	}))
+// handleSuggestNetting offers the best cycle through me, if any.
+func (s *server) handleSuggestNetting(w http.ResponseWriter, r *http.Request, me User) {
+	g, err := owesGraph(s.db)
+	if err != nil {
+		fail(w, 500, "読み込みに失敗しました")
+		return
+	}
+	ids, amt := bestCycle(g, me.ID)
+	if ids == nil {
+		writeJSON(w, 200, map[string]any{"cycle": nil})
+		return
+	}
+	var members []User
+	for _, id := range ids {
+		u, _ := userByID(s.db, id)
+		members = append(members, u)
+	}
+	writeJSON(w, 200, map[string]any{"cycle": members, "amount": amt})
 }
 
-func contains64(xs []int64, x int64) bool {
-	for _, y := range xs {
-		if y == x {
-			return true
+// handleApplyNetting reduces every debt along a cycle by amount.
+func (s *server) handleApplyNetting(w http.ResponseWriter, r *http.Request, me User) {
+	var req struct {
+		Emails []string `json:"emails"`
+		Amount int64    `json:"amount"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil || len(req.Emails) < 3 || len(req.Emails) > maxCycle {
+		fail(w, 400, "不正なリクエストです")
+		return
+	}
+	dbtx, err := s.db.Begin()
+	if err != nil {
+		fail(w, 500, "保存に失敗しました")
+		return
+	}
+	defer dbtx.Rollback()
+	var ids []int64
+	seen := map[int64]bool{}
+	for _, e := range req.Emails {
+		var id int64
+		if dbtx.QueryRow(`SELECT id FROM users WHERE email = ?`, e).Scan(&id) != nil || seen[id] {
+			fail(w, 400, "相殺の経路が正しくありません")
+			return
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if !seen[me.ID] {
+		fail(w, 400, "自分が含まれる相殺だけ提案できます")
+		return
+	}
+	g, err := owesGraph(dbtx)
+	if err != nil {
+		fail(w, 500, "読み込みに失敗しました")
+		return
+	}
+	if req.Amount <= 0 || cycleCapacity(g, ids) < req.Amount {
+		fail(w, 409, "残高が変わったため、この相殺はできません。再読み込みしてください")
+		return
+	}
+	// No approval step: a cycle leaves everyone's net position unchanged, so apply it now.
+	id := newID(8)
+	t := now()
+	mj, _ := json.Marshal(ids)
+	if _, err := dbtx.Exec(`INSERT INTO nettings (id, amount, members, proposer_id, status, created_at, decided_at) VALUES (?, ?, ?, ?, 'applied', ?, ?)`,
+		id, req.Amount, string(mj), me.ID, t, t); err != nil {
+		fail(w, 500, "保存に失敗しました")
+		return
+	}
+	for i, u := range ids {
+		v := ids[(i+1)%len(ids)]
+		// u owed v; record a state update that reduces it.
+		if err := insertTx(dbtx, newTx{ID: newID(8), Kind: "netting", Creditor: u, Debtor: v, Proposer: me.ID,
+			Amount: req.Amount, Memo: "相殺", NettingID: id}); err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
 		}
 	}
-	return false
+	if dbtx.Commit() != nil {
+		fail(w, 500, "保存に失敗しました")
+		return
+	}
+	n, _ := loadNetting(s.db, id)
+	writeJSON(w, 201, n)
 }

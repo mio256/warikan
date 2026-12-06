@@ -221,7 +221,7 @@ details.attach .content{padding:0 16px 16px}
 </style>
 </head>
 <body>
-<header class="top-bar" id="topbar">
+<header class="top-bar">
   <button class="icon-btn sl hidden" id="back" aria-label="戻る"><span class="icon">arrow_back</span></button>
   <div class="title"><a href="/" data-nav>わりかん帳</a></div>
   <button class="icon-btn sl hidden" id="acct" aria-label="アカウント"><span class="avatar" id="acctav" style="width:32px;height:32px;font-size:14px"></span></button>
@@ -374,7 +374,8 @@ function ask({title, body = "", ok = "OK", danger = false, input = null}) {
 
 // ---------- wording ----------
 const balanceText = (b, name) => b > 0 ? `${esc(name)}から <span class="num">${yen(b)}</span> 貰える` : b < 0 ? `${esc(name)}に <span class="num">${yen(b)}</span> 払う` : "精算済み";
-const STATUS = {cancelled: "取り消し済み", rejected: "却下", pending: "承認待ち", failed: "不成立"};
+// rejected: records refused back when approvals existed
+const STATUS = {cancelled: "取り消し済み", rejected: "却下"};
 function txHeadline(t) {
   const p = esc(t.peer.name);
   if (t.kind === "netting") return `相殺（${p}）`;

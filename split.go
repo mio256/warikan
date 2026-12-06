@@ -1,11 +1,10 @@
 package main
 
 import (
-	"io"
+	"encoding/json"
+	"fmt"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 )
@@ -48,71 +47,134 @@ func splitShares(total, myWeight int64, weights []int64) []int64 {
 	return shares
 }
 
-func checkLink(link string) string {
-	if link == "" {
-		return ""
-	}
-	u, err := url.Parse(link)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(link) > 500 {
-		return "リンクは http(s):// で始まるURLにしてください"
-	}
-	return ""
-}
-
-type upload struct {
-	ext  string
-	data []byte
-}
-
-// readImages reads and type-checks the "images" files of a parsed multipart form.
-func readImages(r *http.Request) ([]upload, string) {
-	files := r.MultipartForm.File["images"]
-	if len(files) > maxImages {
-		return nil, "画像は5枚までです"
-	}
-	var out []upload
-	for _, fh := range files {
-		f, err := fh.Open()
-		if err != nil {
-			return nil, "画像を読み込めませんでした"
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxImgBytes+1))
-		f.Close()
-		if err != nil || len(data) > maxImgBytes {
-			return nil, "画像は1枚8MBまでです"
-		}
-		ext, ok := imgExt[http.DetectContentType(data)]
-		if !ok {
-			return nil, "画像は JPEG / PNG / GIF / WebP にしてください"
-		}
-		out = append(out, upload{ext, data})
-	}
-	return out, ""
-}
-
-// saveImages writes imgs into dir (a tx's upload dir) and returns their file names.
-func saveImages(dir string, imgs []upload) ([]string, error) {
-	names := []string{}
-	if len(imgs) == 0 {
-		return names, nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return names, err
-	}
-	for _, im := range imgs {
-		name := newID(12) + im.ext
-		if err := os.WriteFile(filepath.Join(dir, name), im.data, 0o644); err != nil {
-			return names, err
-		}
-		names = append(names, name)
-	}
-	return names, nil
-}
-
 func yenStr(n int64) string {
 	s := strconv.FormatInt(n, 10)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
 	}
 	return "¥" + s
+}
+
+// handleSplit: I paid total and divide it among people by weight, one tx per
+// other person. Multipart: total, memo, link, images, myWeight (0 = I'm not
+// part of it), members = JSON [{email, weight}].
+func (s *server) handleSplit(w http.ResponseWriter, r *http.Request, me User) {
+	if !parseUpload(w, r) {
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	memo, link, msg := readNote(r, "メモ", false)
+	if msg != "" {
+		fail(w, 400, msg)
+		return
+	}
+	total, ok := parseAmount(r.FormValue("total"))
+	if !ok {
+		fail(w, 400, "金額は1〜1億円で入力してください")
+		return
+	}
+	myWeight, err := strconv.ParseInt(r.FormValue("myWeight"), 10, 64)
+	if err != nil || myWeight < 0 || myWeight > maxWeight {
+		fail(w, 400, "割合は1〜99で入力してください")
+		return
+	}
+	var reqMembers []struct {
+		Email  string `json:"email"`
+		Weight int64  `json:"weight"`
+	}
+	if json.Unmarshal([]byte(r.FormValue("members")), &reqMembers) != nil {
+		fail(w, 400, "不正なリクエストです")
+		return
+	}
+	seen := map[string]bool{}
+	var emails []string
+	weights := []int64{}
+	for _, m := range reqMembers {
+		e, ok := normEmail(m.Email)
+		if !ok {
+			fail(w, 400, "メールアドレスの形式が正しくありません: "+m.Email)
+			return
+		}
+		if e == me.Email || seen[e] {
+			fail(w, 400, "同じ人が重複しています")
+			return
+		}
+		if m.Weight < 1 || m.Weight > maxWeight {
+			fail(w, 400, "割合は1〜99で入力してください")
+			return
+		}
+		seen[e] = true
+		emails = append(emails, e)
+		weights = append(weights, m.Weight)
+	}
+	if len(emails) == 0 || len(emails) > 30 {
+		fail(w, 400, "相手を1〜30人選んでください")
+		return
+	}
+	shares := splitShares(total, myWeight, weights)
+	for _, sh := range shares {
+		if sh <= 0 {
+			fail(w, 400, "金額が少なすぎて割り切れません")
+			return
+		}
+	}
+	imgs, msg := readImages(r)
+	if msg != "" {
+		fail(w, 400, msg)
+		return
+	}
+	people := len(emails)
+	if myWeight > 0 {
+		people++
+	}
+	note := fmt.Sprintf("割り勘・総額 %s・%d人", yenStr(total), people)
+	if memo == "" {
+		memo = note
+	} else {
+		memo += "（" + note + "）"
+	}
+
+	sid := newID(8)
+	var saved []string // tx ids with files on disk, removed if we fail
+	committed := false
+	defer func() {
+		if !committed {
+			for _, id := range saved {
+				os.RemoveAll(s.uploadDir(id))
+			}
+		}
+	}()
+	dbtx, err := s.db.Begin()
+	if err != nil {
+		fail(w, 500, "保存に失敗しました")
+		return
+	}
+	defer dbtx.Rollback()
+	for i, e := range emails {
+		peer, err := userByEmail(dbtx, e)
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+		t := newTx{ID: newID(8), Kind: "expense", Creditor: me.ID, Debtor: peer.ID, Proposer: me.ID,
+			Amount: shares[i], Memo: memo, Link: link, SplitID: sid}
+		// each tx keeps its own copy of the photos, so access stays per pair
+		t.Images, err = saveImages(s.uploadDir(t.ID), imgs)
+		if len(t.Images) > 0 {
+			saved = append(saved, t.ID)
+		}
+		if err == nil {
+			err = insertTx(dbtx, t)
+		}
+		if err != nil {
+			fail(w, 500, "保存に失敗しました")
+			return
+		}
+	}
+	if dbtx.Commit() != nil {
+		fail(w, 500, "保存に失敗しました")
+		return
+	}
+	committed = true
+	writeJSON(w, 201, map[string]any{"splitId": sid, "shares": shares, "count": len(emails)})
 }
