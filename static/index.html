@@ -501,11 +501,14 @@ async function renderLogin() {
 }
 
 // ---------- home ----------
+const RECENT = 5;
 async function renderHome() {
   setChrome();
   document.title = "わりかん帳";
   const d = await api("GET", "/api/dashboard");
   const net = d.owedToMe - d.iOwe;
+  // only people with something left to settle; people I owe first, larger amounts first
+  const open = d.channels.filter(c => c.balance !== 0).sort((a, b) => (a.balance > 0) - (b.balance > 0) || Math.abs(b.balance) - Math.abs(a.balance));
   app.innerHTML = `
     <section class="summary">
       <div class="body-m">差し引き</div>
@@ -517,19 +520,31 @@ async function renderHome() {
       <div class="actions"><button class="btn tonal sl" id="suggest"><span class="icon">sync_alt</span>相殺を探す</button></div>
     </section>
 
-    <div class="section-head"><h2 class="title-m">相手</h2><button class="btn text sl" id="addu"><span class="icon">person_add</span>追加</button></div>
-    ${d.channels.length ? `<div class="list">${d.channels.map(c => `
+    <div class="section-head"><h2 class="title-m">払う相手</h2></div>
+    ${open.length ? `<div class="list">${open.map(c => `
       <a class="li sl" href="/c/${encodeURIComponent(c.peer.email)}" data-nav>
         <div class="avatar">${esc(initial(c.peer.name))}</div>
         <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${esc(c.peer.email)}</div></div>
-        <div class="trail body-m ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${c.balance > 0 ? "貰える" : c.balance < 0 ? "払う" : "精算済み"}${c.balance ? `<div class="title-m num">${yen(c.balance)}</div>` : ""}</div>
+        <div class="trail body-m ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${c.balance > 0 ? "貰える" : "払う"}<div class="title-m num">${yen(c.balance)}</div></div>
       </a>`).join("")}</div>`
+      : d.channels.length ? `<div class="card empty"><span class="icon">check_circle</span>精算が必要な相手はいません。</div>`
       : `<div class="card empty"><span class="icon">group</span>まだ記録がありません。<br>右下の「記録する」から始めましょう。</div>`}
 
-    ${d.recent.length ? `<div class="section-head"><h2 class="title-m">最近の記録</h2></div><div class="list">${d.recent.slice(0, 5).map(t => txItem(t)).join("")}</div>` : ""}
+    ${d.recent.length ? `<div class="section-head"><h2 class="title-m">最近の記録</h2></div><div class="list" id="recent">${d.recent.slice(0, RECENT).map(t => txItem(t)).join("")}</div>
+      ${d.recent.length > RECENT ? `<div style="text-align:center;margin-top:8px"><button class="btn text sl" id="more"><span class="icon">expand_more</span>もっとみる</button></div>` : ""}` : ""}
     ${d.nettings.length ? `<div class="section-head"><h2 class="title-m">相殺</h2></div><div class="list">${d.nettings.map(nettingItem).join("")}</div>` : ""}`;
   bindActions(route);
-  $("#addu").onclick = () => openAddUser(u => go("/c/" + encodeURIComponent(u.email)));
+  if ($("#more")) $("#more").onclick = async () => {
+    const btn = $("#more"), list = $("#recent");
+    btn.disabled = true;
+    try {
+      const h = await api("GET", `/api/history?offset=${list.children.length}&limit=20`);
+      list.insertAdjacentHTML("beforeend", h.txs.map(t => txItem(t)).join(""));
+      bindActions(route);
+      btn.disabled = false;
+      if (!h.more) btn.parentElement.remove();
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  };
   $("#suggest").onclick = async () => {
     try {
       const s = await api("GET", "/api/nettings/suggest");

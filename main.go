@@ -326,6 +326,33 @@ func main() {
 			"recent": recent, "nettings": nets, "owedToMe": owedToMe, "iOwe": iOwe})
 	}))
 
+	// ---- history: all my records, newest first, paged ----
+	mux.HandleFunc("GET /api/history", authed(func(w http.ResponseWriter, r *http.Request, me User) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if offset < 0 {
+			offset = 0
+		}
+		if limit <= 0 || limit > 100 {
+			limit = 20
+		}
+		// fetch one extra row to know whether there is more
+		txs, err := myTxs(db, me.ID, `ORDER BY t.created_at DESC, t.rowid DESC LIMIT ? OFFSET ?`, limit+1, offset)
+		if err != nil {
+			fail(w, 500, "読み込みに失敗しました")
+			return
+		}
+		more := len(txs) > limit
+		if more {
+			txs = txs[:limit]
+		}
+		views := make([]TxView, len(txs))
+		for i, t := range txs {
+			views[i] = viewTx(t, me.ID)
+		}
+		writeJSON(w, 200, map[string]any{"txs": views, "more": more})
+	}))
+
 	// ---- channel (pair) ----
 	mux.HandleFunc("GET /api/channels/{email}", authed(func(w http.ResponseWriter, r *http.Request, me User) {
 		email, ok := normEmail(r.PathValue("email"))
