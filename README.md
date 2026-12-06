@@ -10,6 +10,19 @@
 - Google ログイン（Google Identity Services の ID トークンをサーバーで検証）
 - UI はデジタル庁デザインシステム（DADS）準拠。トークンは `@digital-go-jp/design-tokens`（MIT）の値を使用（`static/index.html` 1ファイル、ビルドなし）
 
+## 15秒CM
+
+縦型 1080×1920、15秒。サムネイルをクリックすると動画が開く。
+
+| A: なのだ口調 | B: 落ち着いた紹介 | C: 気まずいあるある | D: 勢いで煽る | Open JTalk 版 |
+|:-:|:-:|:-:|:-:|:-:|
+| [![A](promo/thumb-A.jpg)](promo/cm-zundamon-A.mp4) | [![B](promo/thumb-B.jpg)](promo/cm-zundamon-B.mp4) | [![C](promo/thumb-C.jpg)](promo/cm-zundamon-C.mp4) | [![D](promo/thumb-D.jpg)](promo/cm-zundamon-D.mp4) | [![Open JTalk](promo/thumb-openjtalk.jpg)](promo/cm-openjtalk.mp4) |
+
+- A〜D の台本は Claude が書いた。声は VOICEVOX:ずんだもん（A あまあま / B セクシー / C なみだめ / D ノーマル）
+- Open JTalk 版の声は Open JTalk（HTS voice nitech-jp-atr503-m001）
+- BGM・効果音はプログラムで合成したもの
+- 映像はアプリの実際の画面（デモデータ）を HTML でアニメーションさせて書き出した
+
 ## 動かす
 
 ```bash
