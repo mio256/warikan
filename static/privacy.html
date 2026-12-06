@@ -4,25 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>プライバシーポリシー - わりかん帳</title>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{--primary:#2b6a53;--surface:#f6faf6;--on-surface:#2b3530;--on-var:#57615c;--c-low:#eff5f0}
-@media (prefers-color-scheme:dark){:root{--primary:#a1d1bb;--surface:#0b0f0d;--on-surface:#dde8e1;--on-var:#a3aea7;--c-low:#0f1512}}
-body{margin:0;background:var(--surface);color:var(--on-surface);font:400 16px/28px "Roboto","Noto Sans JP",system-ui,sans-serif}
-header{height:64px;display:flex;align-items:center;padding:0 16px;position:sticky;top:0;background:var(--surface)}
-header a{color:inherit;text-decoration:none;font-size:22px;line-height:28px}
-main{max-width:720px;margin:0 auto;padding:8px 16px 60px}
-.paper{background:var(--c-low);border-radius:28px;padding:24px}
-h1{font-size:28px;line-height:36px;font-weight:400;margin:0 0 4px}
-h2{font-size:16px;line-height:24px;font-weight:500;margin:28px 0 4px}
-a{color:var(--primary)}
-.muted{color:var(--on-var);font-size:14px}
-ul{padding-left:20px}
+/* デジタル庁デザインシステム（DADS）tokens: @digital-go-jp/design-tokens (MIT, © デジタル庁) */
+:root{--key:#0017c1;--link:#00118f;--text:#333;--text-strong:#1a1a1a;--text-sub:#666;--line:#ccc;color-scheme:light}
+body{margin:0;background:#fff;color:var(--text);font:400 16px/1.7 "Noto Sans JP",sans-serif;letter-spacing:.02em}
+header{height:64px;display:flex;align-items:center;padding:0 16px;position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line)}
+header a{color:var(--text-strong);text-decoration:none;font-size:20px;line-height:1.5;font-weight:700}
+main{max-width:720px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:28px;line-height:1.5;font-weight:700;color:var(--text-strong);margin:0 0 4px}
+h2{font-size:20px;line-height:1.5;font-weight:700;color:var(--text-strong);margin:40px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+a{color:var(--link);text-underline-offset:3px}
+a:hover{text-decoration-thickness:3px}
+:focus-visible{outline:4px solid #000;outline-offset:2px;box-shadow:0 0 0 2px #ffd43d}
+.muted{color:var(--text-sub);font-size:14px}
+ul{padding-left:24px}
+li{margin:4px 0}
 </style>
 </head>
 <body>
 <header><a href="/">わりかん帳</a></header>
-<main><div class="paper">
+<main>
 <h1>プライバシーポリシー</h1>
 <p class="muted">制定日：2026年12月5日</p>
 
@@ -62,6 +64,6 @@ ul{padding-left:20px}
 <p>本ポリシーは必要に応じて改定することがあります。重要な変更がある場合は本サービス上でお知らせします。</p>
 
 <p style="margin-top:32px"><a href="/">← わりかん帳へ戻る</a></p>
-</div></main>
+</main>
 </body>
 </html>

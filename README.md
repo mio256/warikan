@@ -8,7 +8,7 @@
 
 - Go（標準 net/http）＋ SQLite（modernc.org/sqlite）、静的ファイルは `//go:embed`
 - Google ログイン（Google Identity Services の ID トークンをサーバーで検証）
-- UI は Material Design 3（`static/index.html` 1ファイル、ビルドなし）
+- UI はデジタル庁デザインシステム（DADS）準拠。トークンは `@digital-go-jp/design-tokens`（MIT）の値を使用（`static/index.html` 1ファイル、ビルドなし）
 
 ## 動かす
 
