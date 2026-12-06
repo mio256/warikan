@@ -17,7 +17,6 @@
   --lblue-100:#dcf0ff;--lblue-1000:#00428c;
   --green-50:#e6f5ec;--green-800:#197a4b;
   --red-50:#fdeeee;--red-100:#ffdada;--red-800:#ec0000;--red-900:#ce0000;--red-1000:#a90000;
-  --yellow-300:#ffd43d;
   --white:#fff;--black:#000;
   --gray-50:#f2f2f2;--gray-100:#e6e6e6;--gray-200:#ccc;--gray-300:#b3b3b3;--gray-420:#949494;--gray-536:#767676;--gray-600:#666;--gray-700:#4d4d4d;--gray-800:#333;--gray-900:#1a1a1a;
   --key:var(--blue-900);--key-hover:var(--blue-1000);--key-active:var(--blue-1200);
@@ -35,8 +34,8 @@ html{-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--white);color:var(--text);font:400 16px/1.7 var(--font);letter-spacing:.02em}
 a{color:var(--blue-1000);text-underline-offset:3px}
 a:hover{text-decoration-thickness:3px}
-/* DADS focus ring: black outline + yellow halo */
-:focus-visible{outline:4px solid var(--black);outline-offset:2px;box-shadow:0 0 0 2px var(--yellow-300)}
+/* focus ring (keyboard only): key-color outline, no yellow halo */
+:focus-visible{outline:2px solid var(--blue-900);outline-offset:2px}
 .icon{font-family:"Material Symbols Outlined";font-weight:normal;font-style:normal;font-size:24px;line-height:1;display:inline-block;white-space:nowrap;direction:ltr;-webkit-font-smoothing:antialiased;font-variation-settings:"FILL" 0,"wght" 400,"GRAD" 0,"opsz" 24;user-select:none;letter-spacing:0}
 /* type (DADS text styles: Std-xxB/N) */
 .display-s{font-size:32px;line-height:1.4;font-weight:700;color:var(--text-strong)}
@@ -72,7 +71,6 @@ footer a{color:var(--text-sub)}
 .btn.text{display:inline-block;min-height:40px;line-height:32px;padding:4px 8px;text-decoration:underline;text-decoration-thickness:1px}
 .btn.text .icon{vertical-align:-5px;margin-right:4px}
 .btn.text:active{background:var(--blue-100);color:var(--key-active)}
-.btn.text:focus-visible{background:var(--yellow-300)}
 @media (hover:hover){
   .btn.filled:hover{background:var(--key-hover);text-decoration:underline}
   .btn.outlined:hover,.btn.tonal:hover{background:var(--blue-200);color:var(--key-hover);text-decoration:underline}
@@ -132,7 +130,7 @@ footer a{color:var(--text-sub)}
 .seg .icon{display:none}
 .seg label:has(input:checked){border-color:var(--key);box-shadow:inset 0 0 0 1px var(--key);background:var(--blue-50);color:var(--text-strong)}
 .seg label:has(input:checked)::before{border-color:var(--key);background:radial-gradient(circle,var(--key) 0 5px,var(--white) 5.5px)}
-.seg label:has(input:focus-visible){outline:4px solid var(--black);outline-offset:2px;box-shadow:0 0 0 2px var(--yellow-300)}
+.seg label:has(input:focus-visible){outline:2px solid var(--blue-900);outline-offset:2px}
 @media (hover:hover){.seg label:hover{border-color:var(--black)}}
 
 /* form control label + input text (label above the field) */
@@ -191,7 +189,7 @@ details.attach .content{padding:0 16px 16px}
 .switch .track::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--white);transition:left .15s}
 .switch input:checked + .track{background:var(--key)}
 .switch input:checked + .track::after{left:24px}
-.switch input:focus-visible + .track{outline:4px solid var(--black);outline-offset:2px;box-shadow:0 0 0 2px var(--yellow-300)}
+.switch input:focus-visible + .track{outline:2px solid var(--blue-900);outline-offset:2px}
 .file-btn{margin-top:16px}
 .file-btn input{position:absolute;opacity:0;width:0;height:0}
 
