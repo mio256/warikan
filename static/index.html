@@ -502,13 +502,25 @@ async function renderLogin() {
 
 // ---------- home ----------
 const RECENT = 5;
+function peerSection(title, list) {
+  if (!list.length) return "";
+  return `<div class="section-head"><h2 class="title-m">${title}</h2></div>
+    <div class="list">${list.map(c => `
+      <a class="li sl" href="/c/${encodeURIComponent(c.peer.email)}" data-nav>
+        <div class="avatar">${esc(initial(c.peer.name))}</div>
+        <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${esc(c.peer.email)}</div></div>
+        <div class="trail title-m num ${c.balance > 0 ? "pos" : "neg"}">${yen(c.balance)}</div>
+      </a>`).join("")}</div>`;
+}
 async function renderHome() {
   setChrome();
   document.title = "わりかん帳";
   const d = await api("GET", "/api/dashboard");
   const net = d.owedToMe - d.iOwe;
-  // only people with something left to settle; people I owe first, larger amounts first
-  const open = d.channels.filter(c => c.balance !== 0).sort((a, b) => (a.balance > 0) - (b.balance > 0) || Math.abs(b.balance) - Math.abs(a.balance));
+  // only people with something left to settle, larger amounts first
+  const byAmount = (a, b) => Math.abs(b.balance) - Math.abs(a.balance);
+  const pay = d.channels.filter(c => c.balance < 0).sort(byAmount);
+  const get = d.channels.filter(c => c.balance > 0).sort(byAmount);
   app.innerHTML = `
     <section class="summary">
       <div class="body-m">差し引き</div>
@@ -520,15 +532,10 @@ async function renderHome() {
       <div class="actions"><button class="btn tonal sl" id="suggest"><span class="icon">sync_alt</span>相殺を探す</button></div>
     </section>
 
-    <div class="section-head"><h2 class="title-m">払う相手</h2></div>
-    ${open.length ? `<div class="list">${open.map(c => `
-      <a class="li sl" href="/c/${encodeURIComponent(c.peer.email)}" data-nav>
-        <div class="avatar">${esc(initial(c.peer.name))}</div>
-        <div class="body"><div class="h body-l">${esc(c.peer.name)}</div><div class="h body-m on-var">${esc(c.peer.email)}</div></div>
-        <div class="trail body-m ${c.balance > 0 ? "pos" : c.balance < 0 ? "neg" : "on-var"}">${c.balance > 0 ? "貰える" : "払う"}<div class="title-m num">${yen(c.balance)}</div></div>
-      </a>`).join("")}</div>`
-      : d.channels.length ? `<div class="card empty"><span class="icon">check_circle</span>精算が必要な相手はいません。</div>`
-      : `<div class="card empty"><span class="icon">group</span>まだ記録がありません。<br>右下の「記録する」から始めましょう。</div>`}
+    ${peerSection("払う相手", pay)}
+    ${peerSection("貰う相手", get)}
+    ${pay.length || get.length ? "" : d.channels.length ? `<div class="card empty" style="margin-top:16px"><span class="icon">check_circle</span>精算が必要な相手はいません。</div>`
+      : `<div class="card empty" style="margin-top:16px"><span class="icon">group</span>まだ記録がありません。<br>右下の「記録する」から始めましょう。</div>`}
 
     ${d.recent.length ? `<div class="section-head"><h2 class="title-m">最近の記録</h2></div><div class="list" id="recent">${d.recent.slice(0, RECENT).map(t => txItem(t)).join("")}</div>
       ${d.recent.length > RECENT ? `<div style="text-align:center;margin-top:8px"><button class="btn text sl" id="more"><span class="icon">expand_more</span>もっとみる</button></div>` : ""}` : ""}
